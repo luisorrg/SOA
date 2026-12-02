@@ -1,0 +1,131 @@
+### IV-02 · Pruebas manuales con los datos de prueba (base-de-datos/datos_prueba, fecha del escenario: 2026-12-01)
+### Funciona con la extensión "REST Client" de VS Code. Cargar la BD limpia antes de cada bloque que lo indique.
+### Usuarios de prueba: 1 Propietaria (ADMIN), 2 Caja 1 (CAJERO), 3 Cocina 1 (COCINA), 4 Almacén 1 (ALMACEN, INACTIVO).
+### Por eso las entradas, ajustes y conteos se hacen con el usuario 1.
+
+@base = http://localhost:3000
+
+### 1. Consumo FEFO que cruza lotes (cerdo 0.7 kg: lote 1 aporta 0.5 y lote 2 aporta 0.2)
+POST {{base}}/api/consumos
+Content-Type: application/json
+Idempotency-Key: prep-70
+
+{ "usuarioId": 3, "origenTipo": "PREPARACION_LOTE", "origenId": 70,
+  "insumos": [ { "ingredienteId": 4, "cantidad": 0.7 } ] }
+
+### 2. Mismo envío otra vez: misma respuesta, encabezado Idempotency-Replayed: true, sin movimientos nuevos
+POST {{base}}/api/consumos
+Content-Type: application/json
+Idempotency-Key: prep-70
+
+{ "usuarioId": 3, "origenTipo": "PREPARACION_LOTE", "origenId": 70,
+  "insumos": [ { "ingredienteId": 4, "cantidad": 0.7 } ] }
+
+### 3. Misma llave con otro cuerpo -> 409 IDEMPOTENCY_KEY_REUTILIZADA
+POST {{base}}/api/consumos
+Content-Type: application/json
+Idempotency-Key: prep-70
+
+{ "usuarioId": 3, "origenTipo": "PREPARACION_LOTE", "origenId": 70,
+  "insumos": [ { "ingredienteId": 4, "cantidad": 2 } ] }
+
+### 4. Stock insuficiente por lote vencido (queso: 1.2 utilizable + 0.5 vencido; piden 1.5) -> 409, faltante 0.3
+POST {{base}}/api/consumos
+Content-Type: application/json
+Idempotency-Key: prep-71
+
+{ "usuarioId": 3, "origenTipo": "PREPARACION_PEDIDO", "origenId": 71,
+  "insumos": [ { "ingredienteId": 13, "cantidad": 1.5 } ] }
+
+### 5. Consumo con gramos (se convierte a kg): 150 g de carne molida de res
+POST {{base}}/api/consumos
+Content-Type: application/json
+Idempotency-Key: prep-72
+
+{ "usuarioId": 3, "origenTipo": "PREPARACION_PEDIDO", "origenId": 72,
+  "insumos": [ { "ingredienteId": 5, "cantidad": 150, "unidad": "g" } ] }
+
+### 6. Bebida de reventa vendida (INT-06): refresco, venta 2
+POST {{base}}/consumos
+Content-Type: application/json
+Idempotency-Key: venta-2-bebidas
+
+{ "usuarioId": 2, "origenTipo": "VENTA", "origenId": 2,
+  "insumos": [ { "ingredienteId": 17, "cantidad": 1 } ] }
+
+### 7. Baja por caducidad del lote 7 (queso vencido 0.5 kg)
+POST {{base}}/api/movimientos/caducidad
+Content-Type: application/json
+Idempotency-Key: caducidad-lote-7
+
+{ "usuarioId": 1, "loteId": 7 }
+
+### 8. Baja de todos los lotes vencidos con saldo
+POST {{base}}/api/movimientos/caducidad
+Content-Type: application/json
+Idempotency-Key: caducidad-barrido-20261201
+
+{ "usuarioId": 1 }
+
+### 9. Merma autorizada (lote 14, refresco): COCINA opera, ADMIN autoriza
+POST {{base}}/api/movimientos/mermas
+Content-Type: application/json
+Idempotency-Key: merma-0002
+
+{ "usuarioId": 3, "autorizadoPor": 1, "loteId": 14, "cantidad": 2, "motivo": "Latas golpeadas" }
+
+### 10. Ajuste: el lote 3 (carne molida) tiene 5.85 y se contaron 5.9 -> +0.05
+POST {{base}}/api/movimientos/ajustes
+Content-Type: application/json
+Idempotency-Key: ajuste-lote-3
+
+{ "usuarioId": 1, "loteId": 3, "saldoReal": 5.9, "motivo": "Conteo de cierre" }
+
+### 11. Entrada por recepción de la compra 3 (REGISTRADA): aceite 5 l y queso 2 kg
+POST {{base}}/api/movimientos/entradas
+Content-Type: application/json
+Idempotency-Key: recepcion-compra-3
+
+{ "usuarioId": 1, "origenTipo": "RECEPCION", "origenId": "3",
+  "lineas": [
+    { "ingredienteId": 10, "cantidad": 5, "costoUnitario": 48 },
+    { "ingredienteId": 13, "cantidad": 2, "costoUnitario": 150, "fechaCaducidad": "2026-12-20", "codigo": "LOT-QUE-02" }
+  ] }
+
+### 12. Recibir la compra 3 otra vez con otra llave -> 409 RECEPCION_DUPLICADA
+POST {{base}}/api/movimientos/entradas
+Content-Type: application/json
+Idempotency-Key: recepcion-compra-3-bis
+
+{ "usuarioId": 1, "origenTipo": "RECEPCION", "origenId": "3",
+  "lineas": [ { "ingredienteId": 10, "cantidad": 5, "costoUnitario": 48 } ] }
+
+### 13. Registrar un conteo físico (lote 2 cerdo: sistema 8.000, contado 7.9)
+POST {{base}}/api/conteos
+Content-Type: application/json
+Idempotency-Key: conteo-20261201
+
+{ "usuarioId": 1, "observaciones": "Cierre de cámara fría",
+  "lineas": [ { "loteId": 2, "cantidadContada": 7.9 } ] }
+
+### 14. Aplicar el conteo (use el id que devolvió; el conteo de prueba ya trae el 1, así que aquí será el 2)
+POST {{base}}/api/conteos/2/ajustar
+Content-Type: application/json
+Idempotency-Key: ajuste-conteo-2
+
+{ "usuarioId": 1, "autorizadoPor": 1 }
+
+### 15. Historial: todo lo de la preparación 70
+GET {{base}}/api/movimientos?origenTipo=PREPARACION_LOTE&origenId=70
+
+### 16. Kardex del lote 2 en orden cronológico
+GET {{base}}/api/movimientos?loteId=2&orden=asc
+
+### 17. Historial de bajas por caducidad de hoy
+GET {{base}}/api/movimientos?tipo=CADUCIDAD&desde=2026-12-01&hasta=2026-12-01
+
+### 18. Sin Idempotency-Key -> 400
+POST {{base}}/api/consumos
+Content-Type: application/json
+
+{ "usuarioId": 3, "origenTipo": "VENTA", "origenId": 9, "insumos": [ { "ingredienteId": 17, "cantidad": 1 } ] }
