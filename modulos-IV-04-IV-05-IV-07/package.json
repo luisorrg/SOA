@@ -1,0 +1,33 @@
+{
+  "name": "cocina-economica",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "backend",
+    "web"
+  ],
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint backend/src backend/test web/src scripts",
+    "test": "npm test -w backend",
+    "test:e2e": "node scripts/e2e.mjs",
+    "dev:api": "npm run dev -w backend",
+    "dev:web": "npm run dev -w web",
+    "local:setup": "node scripts/local-db.mjs setup",
+    "local:start": "node scripts/local-db.mjs start",
+    "local:stop": "node scripts/local-db.mjs stop",
+    "local:token": "node scripts/local-token.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^16.5.0",
+    "playwright-core": "^1.57.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.49.0"
+  }
+}

@@ -1,0 +1,93 @@
+/* Distribución de la pantalla de inicio. */
+.home-overview {
+  padding-block: clamp(1rem, 3vw, 2rem);
+}
+
+.home-overview .page-title {
+  margin: 0;
+}
+
+.home-overview .page-title h1 {
+  margin-bottom: 0.75rem;
+  font-size: clamp(1.8rem, 3vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.home-overview .page-title p {
+  max-width: 42rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+/* Indicador de disponibilidad del servicio. */
+.home-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.home-status .health-line {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.home-status .health-dot {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.home-status .health-dot.healthy {
+  background: var(--green);
+}
+
+.home-status .health-dot.waiting {
+  background: #718078;
+}
+
+.home-status .health-dot.down {
+  background: var(--status-danger);
+}
+
+.home-status button {
+  min-height: 44px;
+  min-width: 128px;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+/* Información de la última comprobación. */
+.home-status .health-checked {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.home-status .health-checked time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Adaptación a pantallas pequeñas. */
+@media (max-width: 620px) {
+  .home-overview {
+    padding-block: 0.75rem;
+  }
+
+  .home-status {
+    gap: 0.85rem;
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+  }
+
+  .home-status .health-checked {
+    flex-basis: 100%;
+  }
+}

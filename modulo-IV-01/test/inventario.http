@@ -1,0 +1,32 @@
+### Unidades
+GET http://localhost:3000/api/unidades
+
+### Crear ingrediente
+POST http://localhost:3000/api/ingredientes
+Content-Type: application/json
+
+{ "nombre": "Harina de trigo", "unidadBase": "kg", "controlaCaducidad": true, "existenciaMinima": 5 }
+
+### Listar / buscar
+GET http://localhost:3000/api/ingredientes?q=queso
+
+### Desactivar
+PATCH http://localhost:3000/api/ingredientes/19/estado
+Content-Type: application/json
+
+{ "activo": false }
+
+### Existencias por ingrediente (todos)
+GET http://localhost:3000/api/existencias
+
+### Solo los que están bajo el mínimo
+GET http://localhost:3000/api/existencias?bajoMinimo=true
+
+### Ingredientes con lotes vencidos
+GET http://localhost:3000/api/existencias?conVencidos=true
+
+### Detalle por lote (queso: un lote vencido y uno por vencer)
+GET http://localhost:3000/api/existencias/13
+
+### Lotes vencidos
+GET http://localhost:3000/api/lotes?estado=VENCIDO

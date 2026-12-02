@@ -1,0 +1,312 @@
+/* Variables de diseño y configuración global. */
+:root {
+  --ink: #182521;
+  --muted: #52635c;
+  --green: #176b58;
+  --dark: #124d40;
+  --line: #dce4e0;
+  --surface: #fff;
+  --background: #f5f7f6;
+  --status-danger: #b91c1c;
+
+  font-family: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 280px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+button, input, select, textarea {
+  font: inherit;
+}
+
+button, a, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.61;
+}
+
+a {
+  color: var(--green);
+  text-underline-offset: 0.18em;
+}
+
+:focus-visible {
+  outline: 3px solid #b4791d;
+  outline-offset: 3px;
+}
+
+/* Tipografía y encabezados. */
+h1, h2, h3, h4, p, dl {
+  margin-top: 0;
+}
+
+h1, h2, h3, h4 {
+  text-wrap: balance;
+  line-height: 1.18;
+}
+
+h1 {
+  margin-bottom: 0.5rem;
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  letter-spacing: -0.045em;
+}
+
+h2 {
+  margin-bottom: 1rem;
+  font-size: 1.38rem;
+  letter-spacing: -0.035em;
+}
+
+h3 {
+  font-size: 1.12rem;
+  letter-spacing: -0.025em;
+}
+
+/* Distribución principal y navegación accesible. */
+.wrap {
+  width: min(1200px, calc(100% - clamp(32px, 7.5vw, 104px)));
+  margin-inline: auto;
+}
+
+.workspace {
+  flex: 1;
+  padding-block: clamp(1.35rem, 3.4vw, 3rem) clamp(2.25rem, 5vw, 4.75rem);
+}
+
+.workspace:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  left: 0.75rem;
+  top: -10rem;
+  padding: 0.6rem;
+  background: var(--surface);
+  z-index: 5;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+/* Encabezado y navegación principal. */
+.site-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.header-row,
+.brand,
+.site-header nav,
+.session-trigger,
+.site-footer,
+.site-footer > div {
+  display: flex;
+  align-items: center;
+}
+
+.header-row {
+  min-height: 74px;
+  justify-content: space-between;
+  gap: 0.5rem 1.4rem;
+}
+
+.brand {
+  flex-shrink: 0;
+  min-height: 44px;
+  font-weight: 720;
+  font-size: 1.08rem;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.site-header nav {
+  align-self: stretch;
+  gap: clamp(0.55rem, 2vw, 1.65rem);
+}
+
+.site-header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.72rem 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.site-header nav a[aria-current='page'] {
+  color: var(--dark);
+  border-bottom-color: var(--green);
+  font-weight: 700;
+}
+
+.site-header nav a:hover,
+.site-footer a:hover {
+  color: var(--green);
+  text-decoration: underline;
+}
+
+/* Botón e indicador de sesión. */
+.session-trigger {
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.48rem 0.78rem;
+  border: 1px solid #cdd8d2;
+  background: var(--surface);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--dark);
+  white-space: nowrap;
+}
+
+.session-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-danger);
+}
+
+.session-dot.has-token {
+  background: var(--green);
+}
+
+/* Pie de página y documentación técnica. */
+.site-footer {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.site-footer > div {
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.site-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer > div > span {
+  color: #b1bfb7;
+}
+
+/* Diálogo de administración de sesión. */
+.session-dialog {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: clamp(1.2rem, 4vw, 1.8rem);
+  width: min(430px, calc(100% - 32px));
+  box-shadow: 0 14px 56px #153b2b24;
+}
+
+.session-dialog::backdrop {
+  background: #112f26a8;
+}
+
+.session-dialog p {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
+.dialog-heading, .dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dialog-heading {
+  margin-bottom: 0.7rem;
+}
+
+.dialog-heading h2 {
+  margin: 0;
+}
+
+.dialog-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 1.4rem;
+}
+
+.close-dialog {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  padding: 0.45rem;
+}
+
+/* Adaptación a dispositivos móviles. */
+@media (max-width: 970px) {
+  .header-row {
+    flex-wrap: wrap;
+    padding-top: 0.8rem;
+  }
+
+  .site-header nav {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0 1.45rem;
+  }
+
+  .site-header nav a {
+    padding-block: 0.85rem 0.65rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .site-header nav {
+    gap: 0 1.05rem;
+  }
+
+  .site-header nav a {
+    font-size: 0.85rem;
+  }
+}

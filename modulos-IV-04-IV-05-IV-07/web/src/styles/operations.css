@@ -1,0 +1,395 @@
+/* Encabezados y secciones operativas. */
+.page-title {
+  margin-bottom: 1.6rem;
+}
+
+.page-title p, .muted, :where(.panel > p) {
+  color: var(--muted);
+}
+
+.panel {
+  min-width: 0;
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel > :last-child {
+  margin-bottom: 0;
+}
+
+.panel h2 {
+  font-size: 1.25rem;
+}
+
+.toolbar, .fields, .pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.toolbar {
+  justify-content: space-between;
+  align-items: center;
+  margin-block: 0.3rem 1rem;
+}
+
+.toolbar h2, .toolbar h3 {
+  margin: 0;
+}
+
+/* Formularios y controles de captura. */
+.fields {
+  align-items: end;
+  margin-block: 1rem;
+}
+
+.fields > label {
+  flex: 0 1 auto;
+  min-width: min(145px, 100%);
+  max-width: 100%;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+input, select, textarea {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #b9c8bf;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+  font-size: 0.92rem;
+}
+
+textarea {
+  resize: vertical;
+}
+
+input:disabled, select:disabled, textarea:disabled {
+  color: var(--muted);
+  background: #eef3ef;
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--green);
+}
+
+/* Botones y acciones. */
+.button, .secondary, .danger {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--green);
+  border-radius: 5px;
+  background: var(--green);
+  color: var(--surface);
+  font-size: 0.89rem;
+  font-weight: 620;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.button:hover:enabled, a.button:hover {
+  background: var(--dark);
+}
+
+.secondary {
+  background: var(--surface);
+  color: var(--dark);
+  border-color: #c0cec5;
+}
+
+.secondary:hover:enabled,
+a.secondary:hover,
+.secondary[aria-pressed='true'] {
+  background: #edf4ee;
+  border-color: var(--green);
+}
+
+.danger {
+  background: var(--surface);
+  border-color: #c8978e;
+  color: #8d3322;
+}
+
+.danger:hover:enabled {
+  background: #fff3ed;
+}
+
+/* Mensajes de operación y validación. */
+.notice, .error {
+  padding: 0.75rem 1rem;
+  margin-block: 0.85rem;
+  border-radius: 5px;
+  font-size: 0.91rem;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  background: #eef4ed;
+  color: #2e4d38;
+}
+
+.error {
+  background: #fdf1ed;
+  color: #853420;
+  border-left: 3px solid #af573d;
+}
+
+/* Tablas, estados y paginación. */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-block: 1rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+th, td {
+  padding: 0.65rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+thead th {
+  background: #eaf0ec;
+  color: var(--dark);
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+tbody th {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+td {
+  font-variant-numeric: tabular-nums;
+}
+
+td .secondary, th .secondary {
+  min-height: 44px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+tr[aria-selected='true'] {
+  background: #edf4ee;
+}
+
+.money {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.pages {
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+
+/* Resúmenes, importes y detalles. */
+.details, .total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  margin-block: 1rem;
+  padding-block: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.details > div, .total > div {
+  min-width: 0;
+}
+
+.details dt, .total dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 550;
+}
+
+.details dd, .total dd {
+  margin: 0.25rem 0 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+details {
+  margin-block: 1rem;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+
+/* Presentación de facturas internas y comprobantes. */
+.document {
+  padding: clamp(1rem, 3vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--green);
+  border-radius: 5px;
+}
+
+.document .details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 36rem;
+  gap: 0.85rem 1.5rem;
+}
+
+.document .details:last-child {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 28rem;
+  margin-left: auto;
+}
+
+.document .details:last-child > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.document .details:last-child dd {
+  margin: 0;
+  text-align: right;
+}
+
+.document caption {
+  text-align: left;
+  font-weight: 650;
+  margin-bottom: 0.75rem;
+}
+
+/* Adaptación a dispositivos móviles. */
+@media screen and (max-width: 600px) {
+  .fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fields > label {
+    min-width: 0;
+  }
+
+  .fields input, .fields select, .fields textarea {
+    width: 100%;
+    font-size: 1rem;
+  }
+
+  .toolbar {
+    align-items: start;
+  }
+
+  th, td {
+    padding: 0.65rem;
+  }
+
+  .pages {
+    justify-content: flex-start;
+  }
+
+  .details, .total {
+    gap: 1rem 1.5rem;
+  }
+
+  .document .details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Configuración de impresión de documentos internos. */
+@page {
+  margin: 16mm;
+}
+
+@media print {
+  :root {
+    background: white;
+    color: #111;
+  }
+
+  body, #root, .workspace {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: #111;
+    background: white;
+  }
+
+  .no-print,
+  .skip-link,
+  .session-dialog,
+  button,
+  .pages,
+  .page-title {
+    display: none !important;
+  }
+
+  .workspace:has(.document) > :not(.document):not(:has(.document)),
+  .workspace :has(.document) > :not(.document):not(:has(.document)) {
+    display: none !important;
+  }
+
+  .document {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
+  table {
+    font-size: 10pt;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr, .details, .total, .document h2 {
+    break-inside: avoid;
+  }
+}
