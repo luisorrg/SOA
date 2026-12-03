@@ -1,8 +1,11 @@
 import type { Receta, UnidadBase } from './receta.interface';
 
+export type TipoPlatilloExterno = 'GUISO' | 'INDIVIDUAL' | 'BEBIDA' | 'COMBO';
+
 export interface PlatilloExterno {
   id: number;
   nombre: string;
+  tipo?: TipoPlatilloExterno;
   precio: number;
   esBebida?: boolean; // Regla RN-15 de BD-01: las bebidas no tienen receta
   activo: boolean;

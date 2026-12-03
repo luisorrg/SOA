@@ -7,6 +7,7 @@ import {
   RECETAS_REPOSITORY,
 } from './interfaces/external-services.interface';
 import { HttpInventarioGateway } from './providers/http-inventario.gateway';
+import { HttpPlatillosGateway } from './providers/http-platillos.gateway';
 import { MemoryRecetasRepository } from './providers/memory-recetas.repository';
 import {
   MockInventarioGateway,
@@ -23,7 +24,10 @@ import { RecetasService } from './recetas.service';
     RecetasService,
     {
       provide: PLATILLOS_GATEWAY,
-      useClass: MockPlatillosGateway, // Se cambiará por HttpPlatillosGateway cuando entreguen PM-01
+      useFactory: () =>
+        process.env.USE_REAL_PM01 === 'false'
+          ? new MockPlatillosGateway()
+          : new HttpPlatillosGateway(),
     },
     {
       provide: INVENTARIO_GATEWAY,
