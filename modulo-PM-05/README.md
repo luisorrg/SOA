@@ -1,126 +1,171 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Módulo PM-05 — Recetas y Rendimientos
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Microservicio backend desarrollado con **NestJS** y **TypeScript** bajo una **Arquitectura Orientada a Servicios (SOA)** para el ecosistema **Cocina Económica**.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Este módulo gestiona la ficha técnica de ingredientes por platillo y el cálculo automático de insumos escalados por porción, integrándose mediante HTTP con los servicios de **Platillos (PM-01 / BC-03)** e **Inventario (IV-01)** y persistiendo en la base de datos compartida **MySQL (`cocina_economica` / BD-01)**.
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## 1. Responsabilidades y Reglas de Negocio
 
-## Project setup
+* **Gestión de recetas por platillo (`1:1`):** Registra y actualiza el rendimiento base en porciones y la lista de ingredientes requeridos para elaborar un platillo activo.
+* **Validación de bebidas de reventa (Regla RN-15):** Consulta el catálogo de platillos antes de guardar o actualizar una receta; si el platillo tiene `tipo === 'BEBIDA'` o está desactivado (`activo === 0`), rechaza la operación (`400 Bad Request`).
+* **Validación de insumos existentes:** Verifica en tiempo real contra el servicio de inventario (**IV-01**) que cada `ingredienteId` exista y esté activo antes de asociarlo a una receta.
+* **Conversión automática de unidades:** Permite capturar cantidades en unidades de cocina (`g`, `ml`, `kg`, `l`, `pza`) y normaliza automáticamente los resultados hacia la unidad base de inventario (`kg`, `l`, `pza`) para facilitar el descuento de stock a **PM-06** e **IV-02**:
+  * Gramos (`g`) $\rightarrow$ Kilogramos (`kg`) dividiendo entre $1000$.
+  * Mililitros (`ml`) $\rightarrow$ Litros (`l`) dividiendo entre $1000$.
+  * Piezas (`pza`) $\rightarrow$ Se mantienen sin conversión.
+* **Escalado dinámico de rendimientos:** Calcula la cantidad exacta de cada insumo necesaria para producir $N$ porciones mediante la relación:
+  $$\text{Cantidad Requerida} = \left(\frac{\text{Cantidad Base}}{\text{Rendimiento Base}}\right) \times \text{Porciones Solicitadas}$$
 
-```bash
-$ npm install
+---
+
+## 2. Arquitectura y Modo Híbrido (Real vs. Simulador)
+
+El módulo desacopla su lógica de negocio mediante interfaces (`IPlatillosGateway`, `IInventarioGateway`, `IRecetasRepository`), permitiendo alternar entre los servicios reales del equipo o simuladores en memoria mediante variables de entorno:
+
+| Componente | Variable de Control | Modo Real (`true`) | Modo Simulador (`false`) |
+| :--- | :--- | :--- | :--- |
+| **Catálogo de Platillos (PM-01)** | `USE_REAL_PM01` | Consume `GET /api/platillos/:id` en `modulo-BC-03` | Usa platillos simulados en memoria |
+| **Inventario (IV-01)** | `USE_REAL_IV01` | Consume `GET /api/ingredientes/:id` en `modulo-IV-01` | Usa ingredientes simulados en memoria |
+| **Base de Datos (BD-01)** | `USE_REAL_DB` | Persiste en MySQL (`cocina_economica`) | Guarda recetas en memoria RAM |
+
+---
+
+## 3. Requisitos e Instalación
+
+* **Node.js** v18 o superior.
+* **MySQL 8.0+** (opcional si se ejecuta con `USE_REAL_DB=false`).
+
+1. Ingresar a la carpeta del módulo e instalar dependencias:
+   ```bash
+   cd modulo-PM-05
+   npm install
+   ```
+
+2. Crear el archivo de configuración local a partir de la plantilla:
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Configurar las variables en `.env`:
+   ```env
+   PORT=3005
+   CORS_ORIGIN=http://localhost:5173
+
+   # Interruptores SOA (true = servicio/BD real, false = simulador en memoria)
+   USE_REAL_IV01=true
+   USE_REAL_PM01=true
+   USE_REAL_DB=false
+
+   # URLs de servicios externos
+   # Nota: IV-01 y BC-03 (PM-01) usan el puerto 3000 por defecto; si corren en la misma PC, cambia el puerto de uno en su .env
+   IV01_BASE_URL=http://localhost:3000/api
+   PM01_BASE_URL=http://localhost:3000/api
+
+   # Base de datos compartida (cocina_economica)
+   DB_HOST=localhost
+   DB_PORT=3306
+   DB_USER=root
+   DB_PASSWORD=tu_password
+   DB_NAME=cocina_economica
+   DB_SSL=false
+   ```
+
+4. Levantar el servidor en modo desarrollo:
+   ```bash
+   npm run start:dev
+   ```
+   El servicio quedará disponible en: **`http://localhost:3005/api`**
+
+---
+
+## 4. Endpoints REST (`/api/recetas`)
+
+Todas las rutas utilizan el prefijo global `/api` y reciben/devuelven objetos JSON con identificadores numéricos (`INT UNSIGNED`).
+
+### Crear o actualizar una receta
+* **Método y Ruta:** `POST /api/recetas`
+* **Cuerpo de la petición (`Body`):**
+  ```json
+  {
+    "platilloId": 1,
+    "rendimientoPorciones": 4,
+    "notas": "Sofreír primero la cebolla y el ajo antes de incorporar la carne.",
+    "ingredientes": [
+      {
+        "ingredienteId": 1,
+        "cantidad": 800,
+        "unidad": "g"
+      },
+      {
+        "ingredienteId": 2,
+        "cantidad": 250,
+        "unidad": "ml"
+      }
+    ]
+  }
+  ```
+* **Respuesta exitosa (`201 Created`):** Devuelve la ficha completa de la receta con nombres resueltos desde PM-01/IV-01 y cantidades convertidas a unidades base (`kg`, `l`, `pza`).
+
+### Listar todas las recetas registradas
+* **Método y Ruta:** `GET /api/recetas`
+* **Respuesta exitosa (`200 OK`):** Arreglo con todas las recetas activas y el detalle de sus ingredientes.
+
+### Consultar la receta de un platillo específico
+* **Método y Ruta:** `GET /api/recetas/platillo/:platilloId`
+* **Ejemplo:** `GET /api/recetas/platillo/1`
+* **Respuesta exitosa (`200 OK`):** Ficha técnica de la receta asociada al platillo. Devuelve `404 Not Found` si el platillo aún no tiene receta registrada.
+
+### Calcular insumos escalados por cantidad de porciones
+* **Método y Ruta:** `GET /api/recetas/platillo/:platilloId/calcular?porciones=10`
+* **Parámetros de consulta:** `porciones` (entero mayor a $0$; si se omite, toma $1$ porción por defecto).
+* **Respuesta exitosa (`200 OK`):**
+  ```json
+  {
+    "platilloId": 1,
+    "nombrePlatillo": "Guisado de Res con Papas",
+    "rendimientoBase": 4,
+    "porcionesSolicitadas": 10,
+    "factorEscala": 2.5,
+    "insumosRequeridos": [
+      {
+        "ingredienteId": 1,
+        "nombreIngrediente": "Carne de res",
+        "cantidadRequeridaBase": 2,
+        "unidadBase": "kg"
+      }
+    ]
+  }
+  ```
+
+---
+
+## 5. Estructura del Proyecto
+
+```text
+modulo-PM-05/
+├── src/
+│   ├── database/
+│   │   └── mysql.provider.ts                  # Pool de conexiones MySQL (BD-01)
+│   ├── recetas/
+│   │   ├── dto/
+│   │   │   └── create-receta.dto.ts           # Validaciones de entrada con class-validator
+│   │   ├── interfaces/
+│   │   │   ├── external-services.interface.ts # Contratos SOA para PM-01, IV-01 y BD-01
+│   │   │   └── receta.interface.ts            # Modelos de dominio y unidades
+│   │   ├── providers/
+│   │   │   ├── http-inventario.gateway.ts     # Conector HTTP real hacia IV-01
+│   │   │   ├── http-platillos.gateway.ts      # Conector HTTP real hacia PM-01 (BC-03)
+│   │   │   ├── memory-recetas.repository.ts   # Repositorio en memoria para pruebas locales
+│   │   │   ├── mock-external.providers.ts     # Simuladores de PM-01 e IV-01
+│   │   │   └── mysql-recetas.repository.ts    # Repositorio MySQL transaccional (BD-01)
+│   │   ├── recetas.controller.ts              # Controlador REST (/api/recetas)
+│   │   ├── recetas.module.ts                  # Inyección dinámica de dependencias
+│   │   └── recetas.service.ts                 # Lógica de negocio, RN-15 y conversión de unidades
+│   ├── app.module.ts
+│   └── main.ts                                # Arranque en puerto 3005, CORS y prefijo /api
+├── .env.example                               # Plantilla de variables de entorno
+├── package.json
+└── README.md
 ```
-
-## Compile and run the project
-
-```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
