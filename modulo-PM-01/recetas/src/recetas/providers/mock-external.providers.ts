@@ -9,10 +9,10 @@ import type {
 @Injectable()
 export class MockPlatillosGateway implements IPlatillosGateway {
   private readonly platillosSimulados: PlatilloExterno[] = [
-    { id: 1, nombre: 'Guisado de Res con Papas', precio: 85, esBebida: false, activo: true },
-    { id: 2, nombre: 'Enchiladas Verdes', precio: 75, esBebida: false, activo: true },
-    { id: 3, nombre: 'Agua de Horchata 1L', precio: 30, esBebida: true, activo: true },
-    { id: 4, nombre: 'Platillo Descontinuado', precio: 60, esBebida: false, activo: false },
+    { id: 1, nombre: 'Guisado de Res con Papas', tipo: 'GUISO', precio: 85, esBebida: false, activo: true },
+    { id: 2, nombre: 'Enchiladas Verdes', tipo: 'INDIVIDUAL', precio: 75, esBebida: false, activo: true },
+    { id: 3, nombre: 'Agua de Horchata 1L', tipo: 'BEBIDA', precio: 30, esBebida: true, activo: true },
+    { id: 4, nombre: 'Platillo Descontinuado', tipo: 'GUISO', precio: 60, esBebida: false, activo: false },
   ];
 
   async obtenerPlatilloPorId(platilloId: number): Promise<PlatilloExterno | null> {
