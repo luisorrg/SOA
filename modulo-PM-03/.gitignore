@@ -1,0 +1,41 @@
+
+# Dependencias
+node_modules/
+
+# Archivos compilados
+dist/
+build/
+coverage/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Archivos temporales
+tmp/
+temp/
+.cache/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/
+
+# Archivos de respaldo
+*.bak
+*.old
+*.swp
+*.swo
+
+# Reportes de pruebas
+.nyc_output/
