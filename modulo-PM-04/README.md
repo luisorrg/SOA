@@ -77,6 +77,6 @@ src/estados-pedido/
   infraestructura/    implementación temporal en memoria
   auth/               identidad provisional hasta PM-07
   dto/                validación de datos de entrada
-database/             propuesta de tablas para BD-01
+database/             Sacaron esa BD para unificar,.me dieron
 docs/                 reglas para DA-02 y pruebas manuales
 ```
