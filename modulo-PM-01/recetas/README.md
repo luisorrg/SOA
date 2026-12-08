@@ -2,7 +2,7 @@
 
 Microservicio backend desarrollado con **NestJS** y **TypeScript** bajo una **Arquitectura Orientada a Servicios (SOA)** para el ecosistema **Cocina Económica**.
 
-Este módulo gestiona la ficha técnica de ingredientes por platillo y el cálculo automático de insumos escalados por porción, integrándose mediante HTTP con los servicios de **Platillos (PM-01 / BC-03)** e **Inventario (IV-01)** y persistiendo en la base de datos compartida **MySQL (`cocina_economica` / BD-01)**.
+Este módulo gestiona la ficha técnica de ingredientes por platillo y el cálculo automático de insumos escalados por porción, integrándose mediante HTTP con los servicios de **Platillos (PM-01)** e **Inventario (IV-01)** y persistiendo en la base de datos compartida **MySQL (`cocina_economica` / BD-01)**.
 
 ---
 
@@ -26,7 +26,7 @@ El módulo desacopla su lógica de negocio mediante interfaces (`IPlatillosGatew
 
 | Componente | Variable de Control | Modo Real (`true`) | Modo Simulador (`false`) |
 | :--- | :--- | :--- | :--- |
-| **Catálogo de Platillos (PM-01)** | `USE_REAL_PM01` | Consume `GET /api/platillos/:id` en `modulo-BC-03` | Usa platillos simulados en memoria |
+| **Catálogo de Platillos (PM-01)** | `USE_REAL_PM01` | Consume `GET /api/platillos/:id` en `modulo-PM-01/catalogo` (puerto 3010) | Usa platillos simulados en memoria |
 | **Inventario (IV-01)** | `USE_REAL_IV01` | Consume `GET /api/ingredientes/:id` en `modulo-IV-01` | Usa ingredientes simulados en memoria |
 | **Base de Datos (BD-01)** | `USE_REAL_DB` | Persiste en MySQL (`cocina_economica`) | Guarda recetas en memoria RAM |
 
@@ -59,9 +59,10 @@ El módulo desacopla su lógica de negocio mediante interfaces (`IPlatillosGatew
    USE_REAL_DB=false
 
    # URLs de servicios externos
-   # Nota: IV-01 y BC-03 (PM-01) usan el puerto 3000 por defecto; si corren en la misma PC, cambia el puerto de uno en su .env
+   # PM-01 (catálogo) corre en 3010 por defecto; IV-01 conserva 3000.
+   # Si dos servicios comparten puerto en la misma PC, cambia el puerto de uno en su .env.
    IV01_BASE_URL=http://localhost:3000/api
-   PM01_BASE_URL=http://localhost:3000/api
+   PM01_BASE_URL=http://localhost:3010/api
 
    # Base de datos compartida (cocina_economica)
    DB_HOST=localhost
@@ -156,7 +157,7 @@ modulo-PM-05/
 │   │   │   └── receta.interface.ts            # Modelos de dominio y unidades
 │   │   ├── providers/
 │   │   │   ├── http-inventario.gateway.ts     # Conector HTTP real hacia IV-01
-│   │   │   ├── http-platillos.gateway.ts      # Conector HTTP real hacia PM-01 (BC-03)
+│   │   │   ├── http-platillos.gateway.ts      # Conector HTTP real hacia PM-01 (modulo-PM-01/catalogo)
 │   │   │   ├── memory-recetas.repository.ts   # Repositorio en memoria para pruebas locales
 │   │   │   ├── mock-external.providers.ts     # Simuladores de PM-01 e IV-01
 │   │   │   └── mysql-recetas.repository.ts    # Repositorio MySQL transaccional (BD-01)

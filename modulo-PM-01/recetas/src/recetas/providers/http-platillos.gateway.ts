@@ -17,7 +17,7 @@ interface PlatilloBc03Response {
 @Injectable()
 export class HttpPlatillosGateway implements IPlatillosGateway {
   private readonly baseUrl = (
-    process.env.PM01_BASE_URL ?? 'http://localhost:3000/api'
+    process.env.PM01_BASE_URL ?? 'http://localhost:3010/api'
   ).replace(/\/$/, '');
 
   async obtenerPlatilloPorId(platilloId: number): Promise<PlatilloExterno | null> {

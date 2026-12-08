@@ -19,6 +19,8 @@
 
 BD-03 es el módulo backend del proyecto **Cocina económica**. Proporciona servicios REST para administrar usuarios y operaciones relacionadas con ventas, pagos, facturación y comprobantes.
 
+> **Módulo legado.** El servicio vigente de ventas, usuarios, facturación y autenticación es `modulo-PM-07`. Este proyecto conserva el histórico de la primera implementación de BD-03; el catálogo de platillos ya fue extraído al servicio **PM-01** (`modulo-PM-01/catalogo`).
+
 El proyecto está desarrollado con **NestJS y TypeScript**, y utiliza **MySQL 8** como sistema de base de datos. Está pensado para integrarse con el frontend desarrollado con React + Vite y con los módulos que conforman el sistema.
 
 ## 📚 Contenido
@@ -176,15 +178,8 @@ La siguiente tabla resume las rutas documentadas para el módulo:
 | `GET` | `/api/facturas/:id` | Consultar factura |
 | `POST` | `/api/ventas/:ventaId/comprobantes` | Emitir ticket o recibo |
 | `GET` | `/api/ventas/:ventaId/comprobantes` | Consultar comprobantes |
-| `POST` | `/api/platillos` | Registrar platillo (precio y disponibilidad) |
-| `GET` | `/api/platillos` | Listar platillos (`tipo`, `disponible`, `activo`) |
-| `GET` | `/api/platillos/:id` | Consultar platillo |
-| `PUT` | `/api/platillos/:id` | Editar platillo (incluye precio y disponibilidad) |
-| `PATCH` | `/api/platillos/:id/disponibilidad` | Marcar disponible/agotado |
-| `PATCH` | `/api/platillos/:id/desactivar` | Desactivar platillo (borrado lógico) |
-| `PATCH` | `/api/platillos/:id/reactivar` | Reactivar platillo |
-| `GET` | `/api/platillos/:id/componentes` | Consultar componentes de un combo |
-| `PUT` | `/api/platillos/:id/componentes` | Reemplazar componentes de un combo |
+
+> **Catálogo de platillos:** el CRUD de platillos (precio, disponibilidad, desactivación lógica y componentes de combos) dejó de vivir en este módulo. Ahora es el servicio independiente **PM-01**, en `modulo-PM-01/catalogo` (puerto 3010 por defecto, `http://localhost:3010/api/platillos`).
 
 ## 📦 Ejemplos de peticiones
 
@@ -260,38 +255,7 @@ La siguiente tabla resume las rutas documentadas para el módulo:
 
 ### Catálogo de platillos
 
-`POST /api/platillos`
-
-```json
-{
-  "nombre": "Taco de guisado",
-  "tipo": "GUISO",
-  "precio": 19.99,
-  "descripcion": "Con arroz y salsa",
-  "disponible": true
-}
-```
-
-`tipo` acepta `GUISO`, `INDIVIDUAL`, `BEBIDA` o `COMBO`. El precio debe ser mayor que cero y tener máximo dos decimales; se rechazan importes que excedan `DECIMAL(10,2)`.
-
-`PUT /api/platillos/:id` acepta los mismos campos y actualiza precio y disponibilidad en una sola petición. Si se omite `disponible`, se conserva el valor actual.
-
-`PATCH /api/platillos/:id/reactivar` devuelve el platillo al catálogo (por defecto disponible). Admite `{ "disponible": false }` para reactivarlo como agotado.
-
-Componentes de un combo:
-
-`PUT /api/platillos/:comboId/componentes`
-
-```json
-{
-  "componentes": [
-    { "platilloId": 2, "cantidad": 2 },
-    { "platilloId": 3 }
-  ]
-}
-```
-
-Reemplaza el conjunto completo de componentes. Solo aplica a platillos `COMBO`; los componentes deben existir, estar activos y no ser otro combo. `cantidad` es opcional y vale `1` por defecto.
+Este módulo ya no expone el catálogo. Consulta `modulo-PM-01/catalogo/README.md` para el contrato completo de `POST/GET/PUT/PATCH /api/platillos`.
 
 ## 🔗 Integración con React + Vite
 

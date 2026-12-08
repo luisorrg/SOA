@@ -11,7 +11,7 @@ describe('PlatillosRouter', () => {
     release: ReturnType<typeof vi.fn>;
   };
   let router: PlatillosRouter;
-  const body = { nombre: 'Taco', tipo: 'GUISO', precio: 25 };
+  const body = { nombre: 'Taco', tipo: 'GUISO' as const, precio: 25 };
 
   beforeEach(() => {
     conn = {
@@ -71,7 +71,7 @@ describe('PlatillosRouter', () => {
   });
 
   it('rechaza tipo fuera del enum', async () => {
-    await expect(router.crear({ ...body, tipo: 'POSTRE' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(router.crear({ ...body, tipo: 'POSTRE' as never })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('solo permite ingrediente en bebida', async () => {
@@ -124,9 +124,31 @@ describe('PlatillosRouter', () => {
     await expect(router.listar(undefined, 'tal_vez')).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('soloVendibles exige activo = 1 y disponible = 1', async () => {
+    db.execute.mockResolvedValueOnce([[]]);
+    await router.listar(undefined, undefined, undefined, 'true');
+    const sql = db.execute.mock.calls[0][0] as string;
+    expect(sql).toContain('disponible = ?');
+    expect(sql).toContain('activo = ?');
+    expect(db.execute.mock.calls[0][1]).toEqual([1, 1]);
+  });
+
+  it('rechaza soloVendibles incompatible con disponible=false o activo=false', async () => {
+    await expect(router.listar(undefined, 'false', undefined, 'true'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(router.listar(undefined, undefined, 'false', 'true'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(db.execute).not.toHaveBeenCalled();
+  });
+
   it('consulta por id incluyendo inactivos y responde 404 si no existe', async () => {
     db.execute.mockResolvedValueOnce([[]]);
     await expect(router.obtener(99)).rejects.toBeInstanceOf(NotFoundException);
+
+    db.execute.mockResolvedValueOnce([[{ id: 8, activo: 0, disponible: 0 }]]);
+    await expect(router.obtener(8)).resolves.toMatchObject({ id: 8, activo: 0 });
+    const sql = db.execute.mock.calls[1][0] as string;
+    expect(sql.slice(sql.indexOf('WHERE'))).not.toMatch(/activo/i);
   });
 
   it('solo cambia disponibilidad para activo', async () => {

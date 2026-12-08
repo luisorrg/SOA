@@ -67,22 +67,44 @@ export class PlatillosRouter {
     }
   }
 
+  // GET /api/platillos?tipo=GUISO&disponible=true&activo=false&soloVendibles=true
+  // Por defecto solo devuelve platillos activos. `soloVendibles=true` exige
+  // además disponible = 1: es el contrato que deben usar PM-03 y el frontend
+  // para armar pedidos nuevos, de modo que un platillo agotado o desactivado
+  // deje de ofrecerse.
   @Get()
   async listar(
     @Query('tipo') tipo?: string,
     @Query('disponible') disponible?: string,
     @Query('activo') activo?: string,
+    @Query('soloVendibles') soloVendibles?: string,
   ) {
     const where: string[] = [];
     const params: (string | number)[] = [];
+
+    const disponibleValue = disponible === undefined ? undefined : parseBoolean(disponible, 'disponible');
+    const activoValue = activo === undefined ? true : parseBoolean(activo, 'activo');
+    const soloVendiblesValue = soloVendibles === undefined ? false : parseBoolean(soloVendibles, 'soloVendibles');
+
+    if (soloVendiblesValue && disponibleValue === false) {
+      throw new BadRequestException('soloVendibles=true es incompatible con disponible=false');
+    }
+    if (soloVendiblesValue && !activoValue) {
+      throw new BadRequestException('soloVendibles=true es incompatible con activo=false');
+    }
+
     if (tipo !== undefined) {
       const normalized = tipo.trim().toUpperCase();
       if (!TIPOS.includes(normalized as TipoPlatillo)) throw new BadRequestException(`tipo debe ser uno de: ${TIPOS.join(', ')}`);
       where.push('tipo = ?'); params.push(normalized);
     }
-    if (disponible !== undefined) { where.push('disponible = ?'); params.push(parseBoolean(disponible, 'disponible') ? 1 : 0); }
-    const activoValue = activo === undefined ? true : parseBoolean(activo, 'activo');
+    if (disponibleValue !== undefined) {
+      where.push('disponible = ?'); params.push(disponibleValue ? 1 : 0);
+    } else if (soloVendiblesValue) {
+      where.push('disponible = ?'); params.push(1);
+    }
     where.push('activo = ?'); params.push(activoValue ? 1 : 0);
+
     const [rows] = await this.db.execute<RowDataPacket[]>(
       `${SELECT_PLATILLO} WHERE ${where.join(' AND ')} ORDER BY nombre`, params,
     );

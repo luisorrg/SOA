@@ -5,10 +5,9 @@ import { mysqlProvider } from './database/mysql.provider.js';
 import { UsuariosRouter } from './usuarios/usuarios.router.js';
 import { VentasRouter } from './ventas/ventas.router.js';
 import { FacturasRouter } from './facturas/facturas.router.js';
-import { PlatillosRouter } from './platillos/platillos.router.js';
 
 @Module({
-  controllers: [AppController, UsuariosRouter, VentasRouter, FacturasRouter, PlatillosRouter],
+  controllers: [AppController, UsuariosRouter, VentasRouter, FacturasRouter],
   providers: [AppService, mysqlProvider],
 })
 export class AppModule {}
