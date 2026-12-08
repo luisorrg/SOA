@@ -1,0 +1,10 @@
+{
+  "info": { "name": "PM-03 - Registro de pedidos", "_postman_id": "8c13d5c1-0a4e-4c77-9e40-03pm03000001", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json", "description": "Pruebas del registro y consulta de pedidos. Ajusta usuario, fecha y platillos a datos existentes." },
+  "variable": [ { "key": "baseUrl", "value": "http://127.0.0.1:3003" }, { "key": "pedidoId", "value": "1" }, { "key": "usuarioId", "value": "2" }, { "key": "fechaMenu", "value": "2026-12-01" }, { "key": "platilloId", "value": "10" } ],
+  "item": [
+    { "name": "Crear pedido válido", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"usuario_id\": {{usuarioId}},\n  \"fecha_menu\": \"{{fechaMenu}}\",\n  \"modalidad\": \"PARA_LLEVAR\",\n  \"canal\": \"MOSTRADOR\",\n  \"partidas\": [\n    { \"platillo_id\": {{platilloId}}, \"cantidad\": 2 }\n  ]\n}" }, "url": "{{baseUrl}}/api/pedidos" }, "event": [ { "listen": "test", "script": { "exec": [ "pm.test('Pedido creado', () => pm.response.to.have.status(201));", "if (pm.response.code === 201) { const body = pm.response.json(); pm.collectionVariables.set('pedidoId', body.id); pm.test('Incluye folio, partida y total', () => { pm.expect(body.folio).to.match(/^P-\\d{8}-\\d{4}$/); pm.expect(body.partidas).to.have.length(1); pm.expect(body.total).to.be.a('number'); }); }" ] } } ] },
+    { "name": "Rechazar cantidad cero", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"usuario_id\": {{usuarioId}},\n  \"fecha_menu\": \"{{fechaMenu}}\",\n  \"partidas\": [{ \"platillo_id\": {{platilloId}}, \"cantidad\": 0 }]\n}" }, "url": "{{baseUrl}}/api/pedidos" }, "event": [ { "listen": "test", "script": { "exec": [ "pm.test('Cantidad cero rechazada', () => pm.response.to.have.status(400));" ] } } ] },
+    { "name": "Consultar pedido", "request": { "method": "GET", "url": "{{baseUrl}}/api/pedidos/{{pedidoId}}" } },
+    { "name": "Listar pedidos", "request": { "method": "GET", "url": "{{baseUrl}}/api/pedidos?limite=20" } }
+  ]
+}

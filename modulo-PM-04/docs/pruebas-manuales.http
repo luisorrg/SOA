@@ -1,0 +1,76 @@
+### Pruebas manuales PM-04 (extensión REST Client de VS Code o similar)
+@base = http://localhost:3000
+
+### Catálogo de estados y transiciones
+GET {{base}}/pedidos/estados/catalogo
+x-usuario-id: 1
+x-usuario-rol: ADMINISTRACION
+
+### Estado del pedido 1 visto por cocina
+GET {{base}}/pedidos/1/estado
+x-usuario-id: 10
+x-usuario-rol: COCINA
+
+### OK: Transición válida: cocina toma el pedido 1
+PATCH {{base}}/pedidos/1/estado
+content-type: application/json
+x-usuario-id: 10
+x-usuario-rol: COCINA
+
+{ "estado": "EN_PREPARACION", "claveIdempotencia": "demo-0001-prep" }
+
+### Rechazo: Transición inválida: REGISTRADO -> ENTREGADO (pedido 2) -> 422
+PATCH {{base}}/pedidos/2/estado
+content-type: application/json
+x-usuario-id: 1
+x-usuario-rol: ADMINISTRACION
+
+{ "estado": "ENTREGADO" }
+
+### Rechazo: Caja intenta cancelar un pedido en preparación (pedido 3) -> 403
+POST {{base}}/pedidos/3/cancelacion
+content-type: application/json
+x-usuario-id: 20
+x-usuario-rol: CAJA
+
+{ "motivo": "El cliente cambió de opinión" }
+
+### OK: Caja cancela un pedido registrado (pedido 2)
+POST {{base}}/pedidos/2/cancelacion
+content-type: application/json
+x-usuario-id: 20
+x-usuario-rol: CAJA
+
+{ "motivo": "El cliente se retiró" }
+
+### Historial del pedido 1
+GET {{base}}/pedidos/1/historial
+x-usuario-id: 1
+x-usuario-rol: ADMINISTRACION
+
+### Reintento con la misma clave (doble clic): responde "repetido": true y no duplica el historial
+PATCH {{base}}/pedidos/1/estado
+content-type: application/json
+x-usuario-id: 10
+x-usuario-rol: COCINA
+
+{ "estado": "EN_PREPARACION", "claveIdempotencia": "demo-0001-prep" }
+
+### Rechazo: la misma clave para otra acción -> 422 CLAVE_IDEMPOTENCIA_REUTILIZADA
+PATCH {{base}}/pedidos/1/estado
+content-type: application/json
+x-usuario-id: 10
+x-usuario-rol: COCINA
+
+{ "estado": "LISTO", "claveIdempotencia": "demo-0001-prep" }
+
+### Rechazo: estado inexistente -> 400 SOLICITUD_INVALIDA
+PATCH {{base}}/pedidos/1/estado
+content-type: application/json
+x-usuario-id: 1
+x-usuario-rol: ADMINISTRACION
+
+{ "estado": "PAGADO" }
+
+### Rechazo: sin encabezados de usuario -> 401 NO_AUTENTICADO
+GET {{base}}/pedidos/1/estado

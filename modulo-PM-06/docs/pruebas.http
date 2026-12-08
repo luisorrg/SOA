@@ -1,0 +1,70 @@
+# Pruebas manuales de PM-06 (extensión "REST Client" de VS Code, o copiar a Postman).
+# Con USE_REAL_*=false (simuladores). Ejecutar EN ORDEN. Si reinicias el servidor, el stock y los registros se reinician.
+
+@base = http://localhost:3006/api
+
+### 1) Registro válido: 40 porciones de Tacos al pastor -> 201, estado DESCONTADA
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-1", "usuarioId": 3, "platilloId": 10, "porciones": 40 }
+
+### 2) Misma referencia otra vez -> 200, yaRegistrada: true (NO descuenta de nuevo)
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-1", "usuarioId": 3, "platilloId": 10, "porciones": 40 }
+
+### 3) Faltante: segundo lote de 40 tacos -> 409 STOCK_INSUFICIENTE con "faltantes"
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-2", "usuarioId": 3, "platilloId": 10, "porciones": 40 }
+
+### 4) Descuento al entregar: hamburguesas -> 201, estado PENDIENTE (todavía no descuenta)
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-3", "usuarioId": 3, "platilloId": 11, "porciones": 30, "momento": "AL_ENTREGAR" }
+
+### 5) Descontar la pendiente (cambia el 3 por el "id" que te devolvió el paso 4) -> DESCONTADA
+POST {{base}}/preparaciones/3/descontar
+Content-Type: application/json
+
+{ "usuarioId": 3 }
+
+### 6) Repetir el paso 5 -> sigue DESCONTADA, no vuelve a descontar
+POST {{base}}/preparaciones/3/descontar
+Content-Type: application/json
+
+{ "usuarioId": 3 }
+
+### 7) Listar y consultar uno
+GET {{base}}/preparaciones
+
+###
+GET {{base}}/preparaciones/1
+
+### 8) Validaciones -> 400 (falta usuarioId)
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-9", "platilloId": 10, "porciones": 4 }
+
+### 9) Referencia con espacios -> 400
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED 9", "usuarioId": 3, "platilloId": 10, "porciones": 4 }
+
+### 10) Bebida (RN-15) -> 400
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-10", "usuarioId": 3, "platilloId": 13, "porciones": 1 }
+
+### 11) Platillo sin receta -> 404
+POST {{base}}/preparaciones
+Content-Type: application/json
+
+{ "referencia": "PED-11", "usuarioId": 3, "platilloId": 12, "porciones": 1 }

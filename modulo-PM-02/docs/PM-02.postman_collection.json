@@ -1,0 +1,302 @@
+{
+  "info": {
+    "name": "PM-02 · Menú del día",
+    "description": "Colección de pruebas para la API PM-02. Cargar los datos de prueba de BD.zip y elegir una fecha de prueba todavía no registrada. Ejecutar en orden. No usar una base de producción.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3002/api/menus"
+    },
+    {
+      "key": "fecha",
+      "value": "2026-12-04"
+    },
+    {
+      "key": "menuId",
+      "value": ""
+    },
+    {
+      "key": "publicado_en",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Programar menú",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fecha\": \"{{fecha}}\",\n  \"platillos_ids\": [\n    10,\n    11,\n    13\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"menuId\", pm.response.json().id);",
+              "pm.test(\"Estado BORRADOR\", () => pm.expect(pm.response.json().estado).to.eql(\"BORRADOR\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Consultar borrador por ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/{{menuId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Estado BORRADOR\", () => pm.expect(pm.response.json().estado).to.eql(\"BORRADOR\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Borrador no visible por fecha",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/fecha/{{fecha}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Editar borrador",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/{{menuId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fecha\": \"{{fecha}}\",\n  \"platillos_ids\": [\n    13,\n    10,\n    11\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Orden actualizado\", () => pm.expect(pm.response.json().platillos_ids).to.eql([13,10,11]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Publicar menú",
+      "request": {
+        "method": "PATCH",
+        "header": [],
+        "url": "{{baseUrl}}/{{menuId}}/publicar"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Estado PUBLICADO\", () => pm.expect(pm.response.json().estado).to.eql(\"PUBLICADO\"));",
+              "if (pm.response.code === 200) pm.collectionVariables.set(\"publicado_en\", pm.response.json().publicado_en);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 · Consultar menú publicado por fecha",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/fecha/{{fecha}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Disponibilidad booleana\", () => pm.response.json().platillos.forEach(p => pm.expect(p.disponible).to.be.a(\"boolean\")));",
+              "pm.test(\"Estado PUBLICADO\", () => pm.expect(pm.response.json().estado).to.eql(\"PUBLICADO\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 · Publicación idempotente",
+      "request": {
+        "method": "PATCH",
+        "header": [],
+        "url": "{{baseUrl}}/{{menuId}}/publicar"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Conserva timestamp\", () => pm.expect(pm.response.json().publicado_en).to.eql(pm.collectionVariables.get(\"publicado_en\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 · Fecha duplicada",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fecha\": \"{{fecha}}\",\n  \"platillos_ids\": [\n    10,\n    11,\n    13\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 · Rechazar edición de publicado",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/{{menuId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fecha\": \"{{fecha}}\",\n  \"platillos_ids\": [\n    10,\n    11,\n    13\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 · Listar publicados",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}?estado=PUBLICADO"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Solo publicados\", () => pm.response.json().forEach(m => pm.expect(m.estado).to.eql(\"PUBLICADO\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 · Fecha inválida",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/fecha/2026-02-30"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
