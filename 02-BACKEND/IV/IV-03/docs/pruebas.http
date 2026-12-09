@@ -1,0 +1,350 @@
+# Pruebas manuales · IV-03 Compras y recepción
+#
+# Requiere:
+#   - MySQL/MariaDB con migraciones 010–090 y datos_prueba/010–040.
+#   - IV-02 corriendo en http://localhost:3000 (misma base).
+#   - IV-03 corriendo en http://localhost:3002.
+#
+# Ajusta los IDs después de cada POST. Los valores por defecto asumen una
+# base recién sembrada: proveedores 1–5, compras 1–3, partidas 1–6 y lotes 1–14.
+# La compra 3 del seed ya está REGISTRADA (partidas 5 y 6) y también se puede
+# recibir; aquí se crean compras nuevas para no depender de ese estado.
+
+@base = http://localhost:3002
+@iv02 = http://localhost:3000
+
+@proveedorId = 6
+@compraA = 4
+@compraB = 5
+@compraC = 6
+@compraD = 7
+@partidaAceiteA = 7
+@partidaQuesoA = 8
+@partidaAceiteB = 9
+@partidaQuesoB = 10
+@partidaAceiteC = 11
+@partidaQuesoC = 12
+@partidaAceiteD = 13
+@partidaQuesoD = 14
+
+### 1. Crear proveedor
+POST {{base}}/api/proveedores
+Idempotency-Key: prov-http-01
+Content-Type: application/json
+
+{
+  "nombre": "Proveedor HTTP IV-03",
+  "telefono": "5551234567",
+  "direccion": "Calle de prueba #10"
+}
+
+### 2. Listar proveedores activos
+GET {{base}}/api/proveedores?activo=true&pagina=1&limite=20
+
+### 3. Consultar proveedor
+GET {{base}}/api/proveedores/{{proveedorId}}
+
+### 4. Editar proveedor
+PATCH {{base}}/api/proveedores/{{proveedorId}}
+Content-Type: application/json
+
+{
+  "telefono": "5550000000",
+  "direccion": "Calle actualizada #20"
+}
+
+### 5. Desactivar proveedor
+PATCH {{base}}/api/proveedores/{{proveedorId}}/estado
+Content-Type: application/json
+
+{
+  "activo": false
+}
+
+### 6. Reactivar proveedor
+PATCH {{base}}/api/proveedores/{{proveedorId}}/estado
+Content-Type: application/json
+
+{
+  "activo": true
+}
+
+### 7. Compra A (para recepción completa)
+# Proveedor 3 = Abarrotes y Lácteos Del Valle (surte aceite 10 y queso 13).
+# Copia el id de la compra y los ids de las partidas en las variables de arriba.
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-A
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-04",
+  "notaFolio": "NOT-HTTP-01",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "5", "unidad": "l", "costoUnitario": "48.00" },
+    { "ingredienteId": 13, "cantidad": "2", "unidad": "kg", "costoUnitario": "150.00" }
+  ]
+}
+
+### 8. Listar compras
+GET {{base}}/api/compras?pagina=1&limite=20&orden=fecha&direccion=desc
+
+### 9. Detalle de la compra A
+GET {{base}}/api/compras/{{compraA}}
+
+### 10. Recepción inválida: falta fechaCaducidad del queso (espera 400 FECHA_CADUCIDAD_REQUERIDA)
+POST {{base}}/api/compras/{{compraA}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraA}}-mala
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteA}}, "cantidadAceptada": "5", "cantidadRechazada": "0" },
+    { "partidaId": {{partidaQuesoA}}, "cantidadAceptada": "2", "cantidadRechazada": "0" }
+  ]
+}
+
+### 11. Recepción completa de la compra A
+# Idempotency-Key local recomendada: recepcion-compra-{idCompra}.
+POST {{base}}/api/compras/{{compraA}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraA}}
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteA}}, "cantidadAceptada": "5", "cantidadRechazada": "0" },
+    {
+      "partidaId": {{partidaQuesoA}},
+      "cantidadAceptada": "2",
+      "cantidadRechazada": "0",
+      "fechaCaducidad": "2026-12-18",
+      "codigoLote": "LOT-QUE-IV03-01"
+    }
+  ]
+}
+
+### 12. Repetir la recepción con la misma llave (replay, 201 + Idempotency-Replayed: true)
+POST {{base}}/api/compras/{{compraA}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraA}}
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteA}}, "cantidadAceptada": "5", "cantidadRechazada": "0" },
+    {
+      "partidaId": {{partidaQuesoA}},
+      "cantidadAceptada": "2",
+      "cantidadRechazada": "0",
+      "fechaCaducidad": "2026-12-18",
+      "codigoLote": "LOT-QUE-IV03-01"
+    }
+  ]
+}
+
+### 13. Misma llave, cuerpo distinto (espera 409 IDEMPOTENCY_KEY_REUTILIZADA)
+POST {{base}}/api/compras/{{compraA}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraA}}
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteA}}, "cantidadAceptada": "4.9", "cantidadRechazada": "0.1", "motivoRechazo": "prueba" },
+    {
+      "partidaId": {{partidaQuesoA}},
+      "cantidadAceptada": "2",
+      "cantidadRechazada": "0",
+      "fechaCaducidad": "2026-12-18",
+      "codigoLote": "LOT-QUE-IV03-01"
+    }
+  ]
+}
+
+### 14. Compra B (para recepción parcial)
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-B
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-05",
+  "notaFolio": "NOT-HTTP-02",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "4", "unidad": "l", "costoUnitario": "47.50" },
+    { "ingredienteId": 13, "cantidad": "2", "unidad": "kg", "costoUnitario": "148.00" }
+  ]
+}
+
+### 15. Recepción parcial de la compra B
+POST {{base}}/api/compras/{{compraB}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraB}}
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteB}}, "cantidadAceptada": "4", "cantidadRechazada": "0" },
+    {
+      "partidaId": {{partidaQuesoB}},
+      "cantidadAceptada": "1.8",
+      "cantidadRechazada": "0.2",
+      "motivoRechazo": "2 piezas magulladas",
+      "fechaCaducidad": "2026-12-20",
+      "codigoLote": "LOT-QUE-IV03-02"
+    }
+  ]
+}
+
+### 16. Recepción incompleta: falta una línea (espera 400 PARTIDAS_INCOMPLETAS)
+POST {{base}}/api/compras/{{compraB}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraB}}-incompleta
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteB}}, "cantidadAceptada": "4", "cantidadRechazada": "0" }
+  ]
+}
+
+### 17. Compra C (para cancelar)
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-C
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-05",
+  "notaFolio": "NOT-HTTP-03",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "3", "unidad": "l", "costoUnitario": "48.00" }
+  ]
+}
+
+### 18. Cancelar la compra C
+POST {{base}}/api/compras/{{compraC}}/cancelar
+Content-Type: application/json
+
+{
+  "usuarioId": 1
+}
+
+### 19. Intentar cancelar una compra ya recibida (espera 409 COMPRA_NO_CANCELABLE)
+POST {{base}}/api/compras/{{compraA}}/cancelar
+Content-Type: application/json
+
+{
+  "usuarioId": 1
+}
+
+### 20. Compra D (para casos de error)
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-D
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-06",
+  "notaFolio": "NOT-HTTP-04",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "2", "unidad": "l", "costoUnitario": "48.00" },
+    { "ingredienteId": 13, "cantidad": "1", "unidad": "kg", "costoUnitario": "150.00" }
+  ]
+}
+
+### 21. Nota de folio duplicada (espera 409 NOTA_FOLIO_DUPLICADA)
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-A-duplicada
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-06",
+  "notaFolio": "NOT-HTTP-01",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "1", "unidad": "l", "costoUnitario": "48.00" }
+  ]
+}
+
+### 22. Recepción con todas las cantidades rechazadas (espera 400 SIN_CANTIDAD_ACEPTADA)
+POST {{base}}/api/compras/{{compraD}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraD}}-todo-rechazado
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteD}}, "cantidadAceptada": "0", "cantidadRechazada": "2", "motivoRechazo": "envase roto" },
+    { "partidaId": {{partidaQuesoD}}, "cantidadAceptada": "0", "cantidadRechazada": "1", "motivoRechazo": "producto vencido" }
+  ]
+}
+
+### 23. Recepción con suma que no cuadra (espera 400 CANTIDAD_NO_CUADRA)
+POST {{base}}/api/compras/{{compraD}}/recepcion
+Idempotency-Key: recepcion-compra-{{compraD}}-suma-mal
+Content-Type: application/json
+
+{
+  "usuarioId": 1,
+  "lineas": [
+    { "partidaId": {{partidaAceiteD}}, "cantidadAceptada": "1.5", "cantidadRechazada": "0" },
+    { "partidaId": {{partidaQuesoD}}, "cantidadAceptada": "1", "cantidadRechazada": "0" }
+  ]
+}
+
+### 24. Compra con proveedor inactivo (espera 400 PROVEEDOR_INACTIVO)
+# Desactiva primero el proveedor 3 (o el que uses) y reactívalo después.
+PATCH {{base}}/api/proveedores/3/estado
+Content-Type: application/json
+
+{
+  "activo": false
+}
+
+POST {{base}}/api/compras
+Idempotency-Key: compra-http-proveedor-inactivo
+Content-Type: application/json
+
+{
+  "proveedorId": 3,
+  "fecha": "2026-12-06",
+  "notaFolio": "NOT-HTTP-05",
+  "usuarioId": 1,
+  "partidas": [
+    { "ingredienteId": 10, "cantidad": "1", "unidad": "l", "costoUnitario": "48.00" }
+  ]
+}
+
+PATCH {{base}}/api/proveedores/3/estado
+Content-Type: application/json
+
+{
+  "activo": true
+}
+
+### 25. Verificación SQL sugerida
+# Ejecuta en MySQL:
+#
+# SELECT id, estado, total, total_recibido, recibida_en, recibido_por
+#   FROM compras WHERE id IN ({{compraA}}, {{compraB}}, {{compraC}});
+#
+# SELECT id, compra_id, ingrediente_id, cantidad, cantidad_aceptada,
+#        cantidad_rechazada, motivo_rechazo
+#   FROM compra_partidas WHERE compra_id IN ({{compraA}}, {{compraB}});
+#
+# SELECT id, compra_id, ingrediente_id, codigo, saldo, unidad,
+#        costo_unitario, fecha_caducidad, estado
+#   FROM lotes WHERE compra_id IN ({{compraA}}, {{compraB}});
+#
+# SELECT tipo, origen_tipo, origen_id, ingrediente_id, cantidad,
+#        saldo_anterior, saldo_nuevo, idempotency_key
+#   FROM movimientos_inventario
+#  WHERE origen_tipo = 'RECEPCION' AND origen_id IN ('{{compraA}}', '{{compraB}}');

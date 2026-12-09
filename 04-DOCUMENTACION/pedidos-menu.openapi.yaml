@@ -1,0 +1,1158 @@
+openapi: 3.0.3
+info:
+  title: Servicio Pedidos y Menú — Cocina económica
+  version: 1.0.0
+  description: |
+    Contrato DA-03 del backend **pedidos-menu** (NestJS, equipo PM).
+    Agrupa los servicios propios: Identidad y usuarios (PM-07), Catálogo de platillos (PM-01),
+    Menú del día (PM-02), Pedidos y estados (PM-03, PM-04), Recetas (PM-05) y Preparación (PM-06).
+
+    Reglas de referencia: DA-02 v1.2 (RN-01 a RN-28, DP-01 a DP-08).
+
+    Convenciones comunes (ver documento DA-03, sección 5):
+    - Base `/api/v1`. JSON en UTF-8. Nombres de campos en camelCase y en español.
+    - Fechas ISO 8601 con zona horaria (`America/Mazatlan`). Fechas de menú en `YYYY-MM-DD`.
+    - Importes en pesos MXN con 2 decimales (MySQL `DECIMAL(10,2)`).
+    - Todo error responde con el esquema `Error`.
+    - Las operaciones que crean registros con efecto (pedidos, preparaciones) exigen `Idempotency-Key`.
+    - Las acciones sensibles exigen `X-Autorizacion` (token emitido por `POST /auth/autorizaciones`, DP-04).
+    - Roles: ADMIN, CAJA, COCINA, ALMACEN (ALMACEN sujeto a DP-08) y SERVICIO (llamadas entre backends).
+  contact:
+    name: Nidian Marleth Valdez Molina (DA-03)
+servers:
+  - url: http://localhost:3001/api/v1
+    description: Desarrollo local
+tags:
+  - name: Identidad
+    description: PM-07 · Sesiones, autorizaciones de la propietaria
+  - name: Usuarios
+    description: PM-07 · Alta, roles y baja de cuentas (RN-01, RN-02)
+  - name: Platillos
+    description: PM-01 · Catálogo, precios y disponibilidad (RN-04, RN-05, RN-06)
+  - name: Menú
+    description: PM-02 · Menú por fecha
+  - name: Pedidos
+    description: PM-03, PM-04 · Registro, edición, transiciones e historial (RN-07 a RN-10)
+  - name: Recetas
+    description: PM-05 · Ingredientes por platillo y cálculo por porciones
+  - name: Preparación
+    description: PM-06 · Lotes de guisos y preparación individual (RN-11 a RN-14)
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/sesiones:
+    post:
+      tags: [Identidad]
+      summary: Iniciar sesión
+      security: []
+      operationId: iniciarSesion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario, contrasena]
+              properties:
+                usuario: { type: string, example: caja1 }
+                contrasena: { type: string, format: password, example: "********" }
+      responses:
+        '201':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sesion' }
+        '401': { $ref: '#/components/responses/CredencialesInvalidas' }
+        '403':
+          description: Cuenta desactivada (RN-02)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                codigo: CUENTA_DESACTIVADA
+                mensaje: La cuenta está desactivada. Consulte a la administradora.
+                traceId: 7f3a1c
+  /auth/sesiones/actual:
+    delete:
+      tags: [Identidad]
+      summary: Cerrar sesión (invalida el token actual)
+      operationId: cerrarSesion
+      responses:
+        '204': { description: Sesión cerrada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/yo:
+    get:
+      tags: [Identidad]
+      summary: Datos y roles del usuario autenticado
+      operationId: obtenerUsuarioActual
+      responses:
+        '200':
+          description: Usuario actual
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/autorizaciones:
+    post:
+      tags: [Identidad]
+      summary: Autorización de la propietaria para una acción sensible
+      description: |
+        La administradora se reautentica con su propia contraseña o PIN (supuesto DP-04) y obtiene un
+        token de un solo uso, válido 5 minutos, ligado a una acción y a un recurso. El cliente lo envía
+        en el encabezado `X-Autorizacion` de la operación sensible. Nunca se comparten credenciales.
+      operationId: crearAutorizacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario, secreto, accion, recursoId]
+              properties:
+                usuario: { type: string, example: propietaria }
+                secreto: { type: string, format: password, description: Contraseña o PIN (DP-04) }
+                accion: { $ref: '#/components/schemas/AccionSensible' }
+                recursoId: { type: string, example: "1052" }
+                motivo: { type: string, example: Cliente cambió de platillo }
+      responses:
+        '201':
+          description: Autorización emitida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  autorizacion: { type: string, example: "aut_9c1e..." }
+                  accion: { $ref: '#/components/schemas/AccionSensible' }
+                  recursoId: { type: string }
+                  autorizadoPor: { type: integer, example: 1 }
+                  expiraEn: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/CredencialesInvalidas' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+
+  /usuarios:
+    get:
+      tags: [Usuarios]
+      summary: Listar cuentas
+      x-roles: [ADMIN]
+      operationId: listarUsuarios
+      parameters:
+        - in: query
+          name: activo
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Lista de usuarios
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Usuario' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+    post:
+      tags: [Usuarios]
+      summary: Dar de alta una cuenta (RN-02)
+      x-roles: [ADMIN]
+      operationId: crearUsuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, usuario, contrasena, roles]
+              properties:
+                nombre: { type: string, example: María López }
+                usuario: { type: string, example: caja1 }
+                contrasena: { type: string, format: password, minLength: 8 }
+                roles:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/Rol' }
+      responses:
+        '201':
+          description: Cuenta creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409':
+          description: El nombre de usuario ya existe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: USUARIO_DUPLICADO, mensaje: El nombre de usuario ya está registrado, traceId: a1b2 }
+  /usuarios/{usuarioId}:
+    parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+    get:
+      tags: [Usuarios]
+      summary: Consultar una cuenta
+      x-roles: [ADMIN]
+      operationId: obtenerUsuario
+      responses:
+        '200':
+          description: Usuario
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /usuarios/{usuarioId}/roles:
+    parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+    put:
+      tags: [Usuarios]
+      summary: Reemplazar las funciones de una cuenta (RN-01)
+      x-roles: [ADMIN]
+      operationId: asignarRoles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/Rol' }
+      responses:
+        '200':
+          description: Roles actualizados. Los tokens previos del usuario se invalidan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422':
+          description: Rol no habilitado (por ejemplo ALMACEN mientras DP-08 siga pendiente)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: ROL_NO_HABILITADO, mensaje: El perfil ALMACEN no está habilitado en esta versión, traceId: c3d4 }
+  /usuarios/{usuarioId}/desactivacion:
+    parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+    post:
+      tags: [Usuarios]
+      summary: Dar de baja una cuenta (bloquea acceso y conserva historial, RN-02)
+      x-roles: [ADMIN]
+      operationId: desactivarUsuario
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo: { type: string, example: Dejó de laborar }
+      responses:
+        '200':
+          description: Cuenta desactivada; sus sesiones activas se invalidan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409':
+          description: No se puede desactivar la única cuenta ADMIN activa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: ULTIMO_ADMIN, mensaje: Debe existir al menos una cuenta de administración activa, traceId: e5f6 }
+
+  /platillos:
+    get:
+      tags: [Platillos]
+      summary: Consultar catálogo
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN]
+      operationId: listarPlatillos
+      parameters:
+        - in: query
+          name: tipo
+          schema: { $ref: '#/components/schemas/TipoPlatillo' }
+        - in: query
+          name: activo
+          schema: { type: boolean, default: true }
+        - in: query
+          name: disponible
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Platillos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Platillo' }
+    post:
+      tags: [Platillos]
+      summary: Registrar platillo, bebida o combo (RN-04)
+      x-roles: [ADMIN]
+      operationId: crearPlatillo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatilloEntrada' }
+      responses:
+        '201':
+          description: Platillo creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Platillo' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /platillos/{platilloId}:
+    parameters:
+      - $ref: '#/components/parameters/PlatilloId'
+    get:
+      tags: [Platillos]
+      summary: Consultar un platillo
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN]
+      operationId: obtenerPlatillo
+      responses:
+        '200':
+          description: Platillo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Platillo' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    patch:
+      tags: [Platillos]
+      summary: Editar nombre, precio o componentes
+      description: Cambiar el precio no altera pedidos ni ventas previas (RN-06).
+      x-roles: [ADMIN]
+      operationId: editarPlatillo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatilloEntrada' }
+      responses:
+        '200':
+          description: Platillo actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Platillo' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /platillos/{platilloId}/disponibilidad:
+    parameters:
+      - $ref: '#/components/parameters/PlatilloId'
+    put:
+      tags: [Platillos]
+      summary: Marcar agotado o disponible (RN-05)
+      description: Un platillo agotado no puede agregarse a pedidos nuevos; el catálogo y el historial se conservan.
+      x-roles: [ADMIN]
+      x-pendiente: PD-03-01 confirmar si COCINA también puede marcar agotado
+      operationId: cambiarDisponibilidad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disponible]
+              properties:
+                disponible: { type: boolean, example: false }
+      responses:
+        '200':
+          description: Disponibilidad actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Platillo' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /platillos/{platilloId}/desactivacion:
+    parameters:
+      - $ref: '#/components/parameters/PlatilloId'
+    post:
+      tags: [Platillos]
+      summary: Desactivar platillo (deja de ofrecerse; se conserva en pedidos históricos)
+      x-roles: [ADMIN]
+      operationId: desactivarPlatillo
+      responses:
+        '200':
+          description: Platillo desactivado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Platillo' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /menus/{fecha}:
+    parameters:
+      - $ref: '#/components/parameters/Fecha'
+    get:
+      tags: [Menú]
+      summary: Consultar el menú de una fecha con disponibilidad
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN]
+      operationId: obtenerMenu
+      responses:
+        '200':
+          description: Menú de la fecha
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Menu' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    put:
+      tags: [Menú]
+      summary: Programar o reemplazar el menú de una fecha (queda en BORRADOR)
+      x-roles: [ADMIN]
+      operationId: programarMenu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platillos]
+              properties:
+                platillos:
+                  type: array
+                  minItems: 1
+                  items: { type: integer, description: platilloId activo }
+                  example: [10, 11, 20, 30]
+      responses:
+        '200':
+          description: Menú programado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Menu' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '422':
+          description: Algún platillo está inactivo o no existe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: PLATILLO_INACTIVO, mensaje: El platillo 11 está desactivado, detalles: { platilloId: 11 }, traceId: g7h8 }
+  /menus/{fecha}/publicacion:
+    parameters:
+      - $ref: '#/components/parameters/Fecha'
+    post:
+      tags: [Menú]
+      summary: Publicar el menú de la fecha
+      x-roles: [ADMIN]
+      operationId: publicarMenu
+      responses:
+        '200':
+          description: Menú publicado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Menu' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /pedidos:
+    get:
+      tags: [Pedidos]
+      summary: Listar pedidos (vista de caja y cocina)
+      x-roles: [ADMIN, CAJA, COCINA]
+      operationId: listarPedidos
+      parameters:
+        - in: query
+          name: fecha
+          schema: { type: string, format: date }
+        - in: query
+          name: estado
+          schema: { $ref: '#/components/schemas/EstadoPedido' }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de pedidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Pedido' }
+                  paginacion: { $ref: '#/components/schemas/Paginacion' }
+    post:
+      tags: [Pedidos]
+      summary: Registrar pedido (RN-06, RN-07)
+      description: |
+        Valida que cada platillo esté en el menú publicado del día, activo y disponible.
+        Cada partida guarda el precio vigente al registrarse. El pedido nace en estado PENDIENTE.
+      x-roles: [ADMIN, CAJA]
+      operationId: crearPedido
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PedidoEntrada' }
+            example:
+              modalidad: PARA_LLEVAR
+              canal: MOSTRADOR
+              nombreCliente: Luis
+              observaciones: Sin cebolla
+              partidas:
+                - { platilloId: 20, cantidad: 2 }
+                - { platilloId: 30, cantidad: 1, observaciones: Bien cocidas }
+      responses:
+        '201':
+          description: Pedido registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409': { $ref: '#/components/responses/ConflictoIdempotencia' }
+        '422':
+          description: Platillo no disponible, agotado o fuera del menú; cantidad inválida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                agotado:
+                  value: { codigo: PLATILLO_NO_DISPONIBLE, mensaje: Tacos de chicharrón está agotado, detalles: { platilloId: 12 }, traceId: i9j0 }
+                cantidad:
+                  value: { codigo: CANTIDAD_INVALIDA, mensaje: La cantidad debe ser un entero mayor que cero, detalles: { partida: 0 }, traceId: k1l2 }
+  /pedidos/{pedidoId}:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    get:
+      tags: [Pedidos]
+      summary: Consultar pedido con partidas y total
+      x-roles: [ADMIN, CAJA, COCINA, SERVICIO]
+      x-consumidores: [IV-04 Ventas]
+      operationId: obtenerPedido
+      responses:
+        '200':
+          description: Pedido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    patch:
+      tags: [Pedidos]
+      summary: Modificar partidas u observaciones (RN-09)
+      description: |
+        En PENDIENTE se modifica libremente (ADMIN, CAJA). En EN_PREPARACION exige `X-Autorizacion`
+        con acción `MODIFICAR_PEDIDO_EN_PREPARACION` y `motivo`. En LISTO, ENTREGADO o CANCELADO se rechaza.
+      x-roles: [ADMIN, CAJA]
+      operationId: modificarPedido
+      parameters:
+        - $ref: '#/components/parameters/XAutorizacion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PedidoEntrada'
+                - type: object
+                  properties:
+                    motivo: { type: string, description: Obligatorio si el pedido está EN_PREPARACION }
+      responses:
+        '200':
+          description: Pedido modificado; el cambio queda en el historial
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '403': { $ref: '#/components/responses/AutorizacionRequerida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409':
+          description: El estado del pedido no permite modificarlo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: PEDIDO_NO_EDITABLE, mensaje: Un pedido LISTO no puede modificarse, detalles: { estado: LISTO }, traceId: m3n4 }
+        '422': { $ref: '#/components/responses/ValidacionFallida' }
+  /pedidos/{pedidoId}/transiciones:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    post:
+      tags: [Pedidos]
+      summary: Cambiar el estado del pedido (RN-08, RN-10, RN-22)
+      description: |
+        Transiciones válidas:
+        - PENDIENTE → EN_PREPARACION (COCINA, ADMIN). Dispara el descuento de productos individuales (supuesto DP-01)
+          y la asignación de porciones de guiso (supuesto DP-02). Si hay faltantes, la transición se guarda y la
+          respuesta incluye `alertas` (RN-14, no bloquea).
+        - EN_PREPARACION → LISTO (COCINA, ADMIN)
+        - LISTO → ENTREGADO (COCINA, CAJA, ADMIN)
+        - PENDIENTE → CANCELADO (CAJA, ADMIN) con motivo
+        - EN_PREPARACION o LISTO → CANCELADO (ADMIN o con `X-Autorizacion` `CANCELAR_PEDIDO_PREPARADO`) con motivo.
+          Insumos no recuperables se registran como merma (supuesto DP-05).
+
+        El cambio de estado del pedido **nunca** cambia el estado del pago (RN-22). Si el pedido tiene una venta
+        PAGADA, cancelarlo responde 409 `PEDIDO_COBRADO`: primero la propietaria cancela la venta (IV-04).
+      x-roles: [ADMIN, CAJA, COCINA]
+      operationId: transicionarPedido
+      parameters:
+        - $ref: '#/components/parameters/XAutorizacion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estadoDestino]
+              properties:
+                estadoDestino: { $ref: '#/components/schemas/EstadoPedido' }
+                motivo: { type: string, description: Obligatorio para CANCELADO }
+            example: { estadoDestino: EN_PREPARACION }
+      responses:
+        '200':
+          description: Transición registrada en el historial
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pedido: { $ref: '#/components/schemas/Pedido' }
+                  alertas:
+                    type: array
+                    items: { $ref: '#/components/schemas/Alerta' }
+        '403': { $ref: '#/components/responses/AutorizacionRequerida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409':
+          description: Transición inválida o pedido cobrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                invalida:
+                  value: { codigo: TRANSICION_INVALIDA, mensaje: No se puede pasar de ENTREGADO a EN_PREPARACION, detalles: { desde: ENTREGADO, hacia: EN_PREPARACION }, traceId: o5p6 }
+                cobrado:
+                  value: { codigo: PEDIDO_COBRADO, mensaje: El pedido tiene una venta pagada; cancele primero la venta, detalles: { ventaId: 880 }, traceId: q7r8 }
+        '422':
+          description: Falta el motivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: MOTIVO_REQUERIDO, mensaje: La cancelación requiere motivo, traceId: s9t0 }
+  /pedidos/{pedidoId}/historial:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    get:
+      tags: [Pedidos]
+      summary: Historial de estados y modificaciones (RN-03, RN-08)
+      x-roles: [ADMIN, CAJA, COCINA]
+      operationId: historialPedido
+      responses:
+        '200':
+          description: Eventos en orden cronológico
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EventoPedido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /recetas/{platilloId}:
+    parameters:
+      - $ref: '#/components/parameters/PlatilloId'
+    get:
+      tags: [Recetas]
+      summary: Consultar receta del platillo
+      x-roles: [ADMIN, COCINA]
+      operationId: obtenerReceta
+      responses:
+        '200':
+          description: Receta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receta' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    put:
+      tags: [Recetas]
+      summary: Registrar o reemplazar receta (solo ADMIN, B-03)
+      description: Las bebidas no llevan receta (RN-15). Los ingredientes se validan contra el catálogo de inventario (IV-01).
+      x-roles: [ADMIN]
+      operationId: guardarReceta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecetaEntrada' }
+      responses:
+        '200':
+          description: Receta guardada (nueva versión)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receta' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '422':
+          description: Ingrediente o unidad inexistente / platillo tipo BEBIDA
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: UNIDAD_INCOMPATIBLE, mensaje: El ingrediente Carne molida se mide en masa; no acepta ml, detalles: { ingredienteId: 5, unidad: ml }, traceId: u1v2 }
+  /recetas/{platilloId}/calculo:
+    parameters:
+      - $ref: '#/components/parameters/PlatilloId'
+    post:
+      tags: [Recetas]
+      summary: Calcular insumos para N porciones (sin efecto en inventario)
+      x-roles: [ADMIN, COCINA]
+      operationId: calcularInsumos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [porciones]
+              properties:
+                porciones: { type: integer, minimum: 1, example: 40 }
+      responses:
+        '200':
+          description: Insumos calculados en la unidad base de cada ingrediente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  platilloId: { type: integer }
+                  porciones: { type: integer }
+                  insumos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Insumo' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /preparaciones:
+    get:
+      tags: [Preparación]
+      summary: Listar preparaciones del día y saldo de porciones de guisos
+      x-roles: [ADMIN, COCINA, CAJA]
+      operationId: listarPreparaciones
+      parameters:
+        - in: query
+          name: fecha
+          schema: { type: string, format: date }
+        - in: query
+          name: tipo
+          schema: { type: string, enum: [LOTE, PEDIDO] }
+      responses:
+        '200':
+          description: Preparaciones
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Preparacion' }
+    post:
+      tags: [Preparación]
+      summary: Registrar producción de un lote de guiso (RN-11)
+      description: |
+        Calcula insumos con la receta, solicita a Inventario `POST /consumos` con la misma `Idempotency-Key`
+        y registra las porciones producidas. Un reintento con la misma llave devuelve el mismo resultado y
+        no descuenta dos veces. Si faltan insumos, **no consume** y responde 200 con estado
+        `REQUIERE_DECISION` y alertas (RN-14); la propietaria decide en `/preparaciones/{id}/decision`.
+        La preparación individual (tipo PEDIDO) la crea el propio servicio al pasar un pedido a EN_PREPARACION.
+      x-roles: [ADMIN, COCINA]
+      operationId: crearPreparacionLote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platilloId, porciones]
+              properties:
+                platilloId: { type: integer, example: 10 }
+                porciones: { type: integer, minimum: 1, example: 40 }
+                observaciones: { type: string }
+      responses:
+        '201':
+          description: Lote producido e inventario descontado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preparacion' }
+        '200':
+          description: Faltan insumos; queda pendiente de decisión de la propietaria
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preparacion' }
+              example:
+                id: 501
+                tipo: LOTE
+                platilloId: 10
+                porciones: 40
+                estado: REQUIERE_DECISION
+                alertas:
+                  - { codigo: INSUMO_INSUFICIENTE, mensaje: 'Faltan 1.5 kg de Carne de cerdo', detalles: { ingredienteId: 4, requerido: 6, disponible: 4.5, unidad: kg } }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409': { $ref: '#/components/responses/ConflictoIdempotencia' }
+        '422':
+          description: Platillo sin receta o no es tipo GUISO
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: RECETA_NO_ENCONTRADA, mensaje: El platillo 10 no tiene receta registrada, traceId: w3x4 }
+        '503': { $ref: '#/components/responses/ServicioNoDisponible' }
+  /preparaciones/{preparacionId}/decision:
+    parameters:
+      - in: path
+        name: preparacionId
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [Preparación]
+      summary: Decisión de la propietaria ante faltantes (RN-14, E-05)
+      description: |
+        - `SUSTITUIR`: indica ingredientes sustitutos; se reintenta el consumo.
+        - `PREPARAR_CON_DISPONIBLE`: produce menos porciones con lo que hay.
+        - `ESPERAR_COMPRA`: la preparación queda en espera.
+        - `DEJAR_DE_OFRECER`: marca el platillo como agotado y cierra la preparación sin consumo.
+      x-roles: [ADMIN]
+      x-pendiente: PD-03-02 confirmar opciones con PM-06 y la propietaria
+      operationId: decidirFaltante
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [SUSTITUIR, PREPARAR_CON_DISPONIBLE, ESPERAR_COMPRA, DEJAR_DE_OFRECER] }
+                porciones: { type: integer, minimum: 1, description: Para PREPARAR_CON_DISPONIBLE }
+                sustituciones:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      ingredienteOriginalId: { type: integer }
+                      ingredienteSustitutoId: { type: integer }
+                      cantidad: { type: number }
+                      unidad: { type: string }
+                motivo: { type: string }
+      responses:
+        '200':
+          description: Decisión aplicada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preparacion' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409':
+          description: La preparación no está en REQUIERE_DECISION
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: PREPARACION_YA_RESUELTA, mensaje: La preparación ya fue consumida, traceId: y5z6 }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token emitido por `POST /auth/sesiones`. Contiene `sub`, `roles`, `ver` (versión de sesión). Vigencia 10 h (una jornada).
+  parameters:
+    UsuarioId:
+      in: path
+      name: usuarioId
+      required: true
+      schema: { type: integer }
+    PlatilloId:
+      in: path
+      name: platilloId
+      required: true
+      schema: { type: integer }
+    PedidoId:
+      in: path
+      name: pedidoId
+      required: true
+      schema: { type: integer }
+    Fecha:
+      in: path
+      name: fecha
+      required: true
+      schema: { type: string, format: date, example: '2026-12-02' }
+    Pagina:
+      in: query
+      name: pagina
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limite:
+      in: query
+      name: limite
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: UUID generado por el cliente por cada intención. Repetir la llave con el mismo cuerpo devuelve la respuesta original; con otro cuerpo responde 409.
+      schema: { type: string, format: uuid }
+    XAutorizacion:
+      in: header
+      name: X-Autorizacion
+      required: false
+      description: Token de `POST /auth/autorizaciones`. Obligatorio en acciones sensibles cuando el usuario no es ADMIN.
+      schema: { type: string }
+  responses:
+    NoAutenticado:
+      description: Falta token o es inválido/expirado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: NO_AUTENTICADO, mensaje: Inicie sesión nuevamente, traceId: aa11 }
+    CredencialesInvalidas:
+      description: Usuario o contraseña incorrectos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: CREDENCIALES_INVALIDAS, mensaje: Usuario o contraseña incorrectos, traceId: bb22 }
+    SinPermiso:
+      description: El rol no permite la acción (validado en backend)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SIN_PERMISO, mensaje: Su rol no permite esta acción, detalles: { requerido: [ADMIN] }, traceId: cc33 }
+    AutorizacionRequerida:
+      description: Sin permiso o falta autorización de la propietaria
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            requerida:
+              value: { codigo: AUTORIZACION_REQUERIDA, mensaje: Esta acción requiere autorización de la administradora, detalles: { accion: MODIFICAR_PEDIDO_EN_PREPARACION }, traceId: dd44 }
+            invalida:
+              value: { codigo: AUTORIZACION_INVALIDA, mensaje: La autorización expiró o ya fue usada, traceId: ee55 }
+    NoEncontrado:
+      description: Recurso inexistente
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: NO_ENCONTRADO, mensaje: El recurso no existe, traceId: ff66 }
+    ValidacionFallida:
+      description: Cuerpo o parámetros inválidos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: VALIDACION_FALLIDA, mensaje: Datos inválidos, detalles: { campos: { precio: debe ser mayor que 0 } }, traceId: gg77 }
+    ConflictoIdempotencia:
+      description: La Idempotency-Key ya se usó con un cuerpo distinto
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: IDEMPOTENCIA_CONFLICTO, mensaje: La llave ya se usó con otros datos, traceId: hh88 }
+    ServicioNoDisponible:
+      description: El servicio de Inventario no respondió; no se aplicó ningún cambio. Reintentar con la misma Idempotency-Key.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SERVICIO_NO_DISPONIBLE, mensaje: Inventario no responde; intente de nuevo, detalles: { servicio: inventario-ventas }, traceId: ii99 }
+  schemas:
+    Error:
+      type: object
+      required: [codigo, mensaje, traceId]
+      properties:
+        codigo: { type: string, description: Código estable del catálogo de errores DA-03 }
+        mensaje: { type: string, description: Texto para mostrar al usuario }
+        detalles: { type: object, additionalProperties: true }
+        traceId: { type: string }
+    Paginacion:
+      type: object
+      properties:
+        pagina: { type: integer }
+        limite: { type: integer }
+        total: { type: integer }
+    Alerta:
+      type: object
+      properties:
+        codigo: { type: string, enum: [INSUMO_INSUFICIENTE, PORCIONES_AGOTADAS, LOTE_POR_VENCER] }
+        mensaje: { type: string }
+        detalles: { type: object, additionalProperties: true }
+    Rol:
+      type: string
+      enum: [ADMIN, CAJA, COCINA, ALMACEN]
+    AccionSensible:
+      type: string
+      enum:
+        - MODIFICAR_PEDIDO_EN_PREPARACION
+        - CANCELAR_PEDIDO_PREPARADO
+        - CANCELAR_VENTA_COBRADA
+        - AJUSTAR_INVENTARIO
+        - APLICAR_DESCUENTO
+    Sesion:
+      type: object
+      properties:
+        token: { type: string }
+        expiraEn: { type: string, format: date-time }
+        usuario: { $ref: '#/components/schemas/Usuario' }
+    Usuario:
+      type: object
+      properties:
+        id: { type: integer, example: 3 }
+        nombre: { type: string, example: María López }
+        usuario: { type: string, example: caja1 }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Rol' }
+          example: [CAJA, COCINA]
+        activo: { type: boolean }
+        creadoEn: { type: string, format: date-time }
+        desactivadoEn: { type: string, format: date-time, nullable: true }
+    TipoPlatillo:
+      type: string
+      enum: [GUISO, INDIVIDUAL, BEBIDA, COMBO]
+      description: |
+        GUISO descuenta al producir el lote (RN-11); INDIVIDUAL al preparar el pedido (RN-13);
+        BEBIDA por unidad sin receta (RN-15); COMBO agrupa componentes.
+    PlatilloEntrada:
+      type: object
+      required: [nombre, tipo, precio]
+      properties:
+        nombre: { type: string, example: Hamburguesa sencilla }
+        tipo: { $ref: '#/components/schemas/TipoPlatillo' }
+        precio: { type: number, format: decimal, minimum: 0.01, example: 65.00 }
+        descripcion: { type: string }
+        componentes:
+          type: array
+          description: Solo para COMBO
+          items:
+            type: object
+            properties:
+              platilloId: { type: integer }
+              cantidad: { type: integer, minimum: 1 }
+    Platillo:
+      allOf:
+        - $ref: '#/components/schemas/PlatilloEntrada'
+        - type: object
+          properties:
+            id: { type: integer, example: 20 }
+            activo: { type: boolean }
+            disponible: { type: boolean }
+            actualizadoEn: { type: string, format: date-time }
+    Menu:
+      type: object
+      properties:
+        fecha: { type: string, format: date }
+        estado: { type: string, enum: [BORRADOR, PUBLICADO] }
+        publicadoEn: { type: string, format: date-time, nullable: true }
+        platillos:
+          type: array
+          items:
+            type: object
+            properties:
+              platilloId: { type: integer }
+              nombre: { type: string }
+              tipo: { $ref: '#/components/schemas/TipoPlatillo' }
+              precio: { type: number, format: decimal }
+              disponible: { type: boolean }
+              porcionesDisponibles: { type: integer, nullable: true, description: Solo GUISO (DP-02) }
+    EstadoPedido:
+      type: string
+      enum: [PENDIENTE, EN_PREPARACION, LISTO, ENTREGADO, CANCELADO]
+    PedidoEntrada:
+      type: object
+      required: [modalidad, partidas]
+      properties:
+        modalidad: { type: string, enum: [COMER_AQUI, PARA_LLEVAR] }
+        canal: { type: string, enum: [MOSTRADOR, TELEFONO, WHATSAPP], default: MOSTRADOR }
+        nombreCliente: { type: string, nullable: true }
+        observaciones: { type: string, nullable: true }
+        partidas:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [platilloId, cantidad]
+            properties:
+              platilloId: { type: integer }
+              cantidad: { type: integer, minimum: 1 }
+              observaciones: { type: string }
+    Pedido:
+      type: object
+      properties:
+        id: { type: integer, example: 1052 }
+        folio: { type: string, example: P-20261202-0045 }
+        estado: { $ref: '#/components/schemas/EstadoPedido' }
+        modalidad: { type: string, enum: [COMER_AQUI, PARA_LLEVAR] }
+        canal: { type: string, enum: [MOSTRADOR, TELEFONO, WHATSAPP] }
+        nombreCliente: { type: string, nullable: true }
+        observaciones: { type: string, nullable: true }
+        partidas:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              platilloId: { type: integer }
+              nombre: { type: string, description: Nombre al momento del pedido }
+              cantidad: { type: integer }
+              precioUnitario: { type: number, format: decimal, description: Precio congelado (RN-06) }
+              importe: { type: number, format: decimal }
+              observaciones: { type: string, nullable: true }
+        total: { type: number, format: decimal, example: 195.00 }
+        registradoPor: { type: integer }
+        registradoEn: { type: string, format: date-time }
+        actualizadoEn: { type: string, format: date-time }
+    EventoPedido:
+      type: object
+      properties:
+        tipo: { type: string, enum: [CREACION, MODIFICACION, TRANSICION] }
+        estadoAnterior: { $ref: '#/components/schemas/EstadoPedido' }
+        estadoNuevo: { $ref: '#/components/schemas/EstadoPedido' }
+        motivo: { type: string, nullable: true }
+        usuarioId: { type: integer }
+        autorizadoPor: { type: integer, nullable: true }
+        fecha: { type: string, format: date-time }
+        cambios: { type: object, additionalProperties: true, nullable: true }
+    Insumo:
+      type: object
+      properties:
+        ingredienteId: { type: integer, example: 4 }
+        nombre: { type: string, example: Carne de cerdo }
+        cantidad: { type: number, example: 6 }
+        unidad: { type: string, example: kg }
+    RecetaEntrada:
+      type: object
+      required: [rendimientoPorciones, ingredientes]
+      properties:
+        rendimientoPorciones: { type: integer, minimum: 1, example: 40, description: Porciones que rinde la receta base }
+        ingredientes:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [ingredienteId, cantidad, unidad]
+            properties:
+              ingredienteId: { type: integer }
+              cantidad: { type: number, exclusiveMinimum: true, minimum: 0 }
+              unidad: { type: string, enum: [kg, g, l, ml, pza] }
+    Receta:
+      allOf:
+        - $ref: '#/components/schemas/RecetaEntrada'
+        - type: object
+          properties:
+            platilloId: { type: integer }
+            version: { type: integer, example: 2 }
+            actualizadoPor: { type: integer }
+            actualizadoEn: { type: string, format: date-time }
+    Preparacion:
+      type: object
+      properties:
+        id: { type: integer }
+        tipo: { type: string, enum: [LOTE, PEDIDO] }
+        platilloId: { type: integer }
+        pedidoId: { type: integer, nullable: true }
+        porciones: { type: integer }
+        porcionesDisponibles: { type: integer, nullable: true, description: Saldo del lote de guiso (DP-02) }
+        estado: { type: string, enum: [CONSUMIDA, REQUIERE_DECISION, EN_ESPERA, DESCARTADA] }
+        insumos:
+          type: array
+          items: { $ref: '#/components/schemas/Insumo' }
+        movimientosInventario:
+          type: array
+          items: { type: integer }
+          description: IDs de movimientos devueltos por Inventario
+        alertas:
+          type: array
+          items: { $ref: '#/components/schemas/Alerta' }
+        registradoPor: { type: integer }
+        registradoEn: { type: string, format: date-time }

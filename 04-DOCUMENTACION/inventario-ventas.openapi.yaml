@@ -1,0 +1,1355 @@
+openapi: 3.0.3
+info:
+  title: Servicio Inventario y Ventas — Cocina económica
+  version: 1.0.0
+  description: |
+    Contrato DA-03 del backend **inventario-ventas** (NestJS, equipo IV).
+    Agrupa los servicios propios: Inventario y caducidad (IV-01), Movimientos (IV-02),
+    Compras y recepción (IV-03), Ventas y pagos (IV-04), Comprobantes (IV-05) y Reportes (IV-06, IV-07).
+
+    Reglas de referencia: DA-02 v1.2 (RN-01 a RN-28, DP-01 a DP-08).
+    Mismas convenciones que `pedidos-menu.openapi.yaml`: base `/api/v1`, esquema `Error`,
+    `Idempotency-Key` en operaciones con efecto, `X-Autorizacion` en acciones sensibles,
+    token JWT emitido por Identidad (PM-07) y validado aquí con la misma clave.
+  contact:
+    name: Nidian Marleth Valdez Molina (DA-03)
+servers:
+  - url: http://localhost:3002/api/v1
+    description: Desarrollo local
+tags:
+  - name: Inventario
+    description: IV-01 · Ingredientes, unidades, existencias por lote, caducidad (RN-16 a RN-18)
+  - name: Movimientos
+    description: IV-02 · Consumos, mermas, bajas, conteos y ajustes (RN-19), sin duplicados
+  - name: Compras
+    description: IV-03 · Proveedores, compras y recepción (RN-20)
+  - name: Ventas
+    description: IV-04 · Venta desde pedido, pagos, descuentos, cancelación, corte (RN-21 a RN-24, RN-28)
+  - name: Comprobantes
+    description: IV-05 · Ticket interno con folio, sin CFDI (RN-25)
+  - name: Reportes
+    description: IV-06, IV-07 · Ventas y compras por periodo (RN-27)
+security:
+  - bearerAuth: []
+
+paths:
+  /unidades:
+    get:
+      tags: [Inventario]
+      summary: Unidades y factores de conversión (kg↔g, l↔ml, pza)
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN, SERVICIO]
+      operationId: listarUnidades
+      responses:
+        '200':
+          description: Unidades
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    clave: { type: string, example: g }
+                    magnitud: { type: string, enum: [MASA, VOLUMEN, PIEZA] }
+                    factorABase: { type: number, example: 0.001, description: Factor hacia la unidad base (kg, l, pza) }
+  /ingredientes:
+    get:
+      tags: [Inventario]
+      summary: Catálogo de ingredientes
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN, SERVICIO]
+      x-consumidores: [PM-05 Recetas]
+      operationId: listarIngredientes
+      parameters:
+        - in: query
+          name: activo
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Ingredientes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Ingrediente' }
+    post:
+      tags: [Inventario]
+      summary: Registrar ingrediente
+      x-roles: [ADMIN]
+      operationId: crearIngrediente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IngredienteEntrada' }
+      responses:
+        '201':
+          description: Ingrediente creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingrediente' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /ingredientes/{ingredienteId}:
+    parameters:
+      - $ref: '#/components/parameters/IngredienteId'
+    patch:
+      tags: [Inventario]
+      summary: Editar ingrediente (nombre, mínimo, controla caducidad, activo)
+      x-roles: [ADMIN]
+      operationId: editarIngrediente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IngredienteEntrada' }
+      responses:
+        '200':
+          description: Ingrediente actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingrediente' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /existencias:
+    get:
+      tags: [Inventario]
+      summary: Saldos por ingrediente y lote, con estado de caducidad
+      description: |
+        Estado de lote calculado con la fecha local (America/Mazatlan):
+        UTILIZABLE; POR_VENCER si faltan 2 días o menos (RN-16); VENCIDO desde la fecha de caducidad,
+        bloqueado para consumo (RN-17). Los lotes se ordenan por caducidad más próxima (FEFO, RN-18).
+      x-roles: [ADMIN, CAJA, COCINA, ALMACEN]
+      operationId: consultarExistencias
+      parameters:
+        - in: query
+          name: ingredienteId
+          schema: { type: integer }
+        - in: query
+          name: estadoLote
+          schema: { $ref: '#/components/schemas/EstadoLote' }
+        - in: query
+          name: incluirAgotados
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Existencias
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Existencia' }
+  /alertas/caducidad:
+    get:
+      tags: [Inventario]
+      summary: Lotes por vencer o vencidos con saldo
+      x-roles: [ADMIN, COCINA, ALMACEN]
+      operationId: alertasCaducidad
+      parameters:
+        - in: query
+          name: dias
+          schema: { type: integer, default: 2 }
+      responses:
+        '200':
+          description: Lotes en alerta
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Lote' }
+  /movimientos:
+    get:
+      tags: [Movimientos]
+      summary: Historial de movimientos con su origen
+      x-roles: [ADMIN, ALMACEN]
+      operationId: listarMovimientos
+      parameters:
+        - in: query
+          name: ingredienteId
+          schema: { type: integer }
+        - in: query
+          name: loteId
+          schema: { type: integer }
+        - in: query
+          name: tipo
+          schema: { $ref: '#/components/schemas/TipoMovimiento' }
+        - in: query
+          name: desde
+          schema: { type: string, format: date }
+        - in: query
+          name: hasta
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Movimientos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Movimiento' }
+                  paginacion: { $ref: '#/components/schemas/Paginacion' }
+  /consumos/verificacion:
+    post:
+      tags: [Movimientos]
+      summary: Verificar si alcanzan los insumos (sin efecto)
+      description: Uso interno de Preparación (PM-06). Aplica FEFO e ignora lotes vencidos.
+      x-roles: [SERVICIO, ADMIN]
+      x-consumidores: [PM-06 Preparación]
+      operationId: verificarConsumo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [insumos]
+              properties:
+                insumos:
+                  type: array
+                  items: { $ref: '#/components/schemas/InsumoSolicitado' }
+      responses:
+        '200':
+          description: Resultado de la verificación
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoVerificacion' }
+  /consumos:
+    post:
+      tags: [Movimientos]
+      summary: Descontar insumos de una preparación o venta de bebidas (una sola vez)
+      description: |
+        Contrato de integración principal Preparación → Inventario.
+        - Requiere `Idempotency-Key` (convención: `prep-{preparacionId}` o `venta-{ventaId}-bebidas`).
+          Un reintento con la misma llave y mismo cuerpo responde 200 con los movimientos originales.
+        - Consume por FEFO entre lotes utilizables; nunca de lotes VENCIDOS.
+        - Es atómico: si un insumo no alcanza, no descuenta ninguno y responde 422 `INSUMO_INSUFICIENTE`
+          con el detalle. Preparación lo convierte en alerta para la propietaria (RN-14).
+        - Cada movimiento guarda `origen` (tipo e ID).
+      x-roles: [SERVICIO, ADMIN]
+      x-consumidores: [PM-06 Preparación, IV-04 Ventas (bebidas, DP-03)]
+      operationId: registrarConsumo
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [origen, insumos]
+              properties:
+                origen: { $ref: '#/components/schemas/Origen' }
+                insumos:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/InsumoSolicitado' }
+            example:
+              origen: { tipo: PREPARACION_LOTE, id: '501' }
+              insumos:
+                - { ingredienteId: 4, cantidad: 6, unidad: kg }
+                - { ingredienteId: 9, cantidad: 500, unidad: g }
+      responses:
+        '201':
+          description: Consumo aplicado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoConsumo' }
+        '200':
+          description: Reintento; se devuelven los movimientos ya registrados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoConsumo' }
+        '409': { $ref: '#/components/responses/ConflictoIdempotencia' }
+        '422':
+          description: Insumo insuficiente (no se descontó nada)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                codigo: INSUMO_INSUFICIENTE
+                mensaje: No hay existencia suficiente
+                detalles:
+                  faltantes:
+                    - { ingredienteId: 4, nombre: Carne de cerdo, requerido: 6, disponible: 4.5, unidad: kg }
+                traceId: jj10
+  /mermas:
+    post:
+      tags: [Movimientos]
+      summary: Registrar merma (sobrantes no aprovechables, cancelaciones después de preparar — DP-05)
+      x-roles: [ADMIN, COCINA]
+      operationId: registrarMerma
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loteId, cantidad, unidad, motivo]
+              properties:
+                loteId: { type: integer }
+                cantidad: { type: number }
+                unidad: { type: string }
+                motivo: { type: string, example: Sobrante del día no aprovechable }
+                origen: { $ref: '#/components/schemas/Origen' }
+      responses:
+        '201':
+          description: Merma registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Movimiento' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '422': { $ref: '#/components/responses/SaldoInsuficiente' }
+  /lotes/{loteId}/baja-caducidad:
+    parameters:
+      - in: path
+        name: loteId
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [Movimientos]
+      summary: Dar de baja el saldo de un lote vencido (RN-17)
+      x-roles: [ADMIN]
+      operationId: bajaCaducidad
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Baja registrada como movimiento CADUCIDAD
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Movimiento' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409':
+          description: El lote no está vencido o no tiene saldo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: LOTE_NO_VENCIDO, mensaje: El lote vence el 2026-12-05, traceId: kk11 }
+  /conteos:
+    post:
+      tags: [Movimientos]
+      summary: Registrar conteo físico y diferencias (no modifica el saldo oficial, RN-19)
+      x-roles: [ADMIN, ALMACEN]
+      x-pendiente: DP-08 perfil ALMACEN
+      operationId: registrarConteo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lineas]
+              properties:
+                lineas:
+                  type: array
+                  items:
+                    type: object
+                    required: [loteId, cantidadContada]
+                    properties:
+                      loteId: { type: integer }
+                      cantidadContada: { type: number }
+                observaciones: { type: string }
+      responses:
+        '201':
+          description: Conteo con diferencias calculadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conteo' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /ajustes:
+    post:
+      tags: [Movimientos]
+      summary: Ajuste oficial de inventario (solo propietaria, RN-19)
+      description: Guarda cantidad anterior, nueva, motivo, fecha, usuario y autorizador. Puede referenciar un conteo.
+      x-roles: [ADMIN]
+      operationId: ajustarInventario
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loteId, cantidadNueva, motivo]
+              properties:
+                loteId: { type: integer }
+                cantidadNueva: { type: number, minimum: 0 }
+                motivo: { type: string, example: Diferencia en conteo semanal }
+                conteoId: { type: integer, nullable: true }
+      responses:
+        '201':
+          description: Ajuste aplicado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Movimiento' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '422':
+          description: Falta motivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: MOTIVO_REQUERIDO, mensaje: El ajuste requiere motivo, traceId: ll12 }
+
+  /proveedores:
+    get:
+      tags: [Compras]
+      summary: Listar proveedores
+      x-roles: [ADMIN]
+      operationId: listarProveedores
+      responses:
+        '200':
+          description: Proveedores
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Proveedor' }
+    post:
+      tags: [Compras]
+      summary: Registrar proveedor (nombre, teléfono, dirección, productos — G-02)
+      x-roles: [ADMIN]
+      operationId: crearProveedor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProveedorEntrada' }
+      responses:
+        '201':
+          description: Proveedor creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+  /proveedores/{proveedorId}:
+    parameters:
+      - in: path
+        name: proveedorId
+        required: true
+        schema: { type: integer }
+    patch:
+      tags: [Compras]
+      summary: Editar o desactivar proveedor
+      x-roles: [ADMIN]
+      operationId: editarProveedor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProveedorEntrada' }
+      responses:
+        '200':
+          description: Proveedor actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /compras:
+    get:
+      tags: [Compras]
+      summary: Listar compras
+      x-roles: [ADMIN]
+      operationId: listarCompras
+      parameters:
+        - in: query
+          name: proveedorId
+          schema: { type: integer }
+        - in: query
+          name: estado
+          schema: { type: string, enum: [REGISTRADA, RECIBIDA, RECIBIDA_PARCIAL, CANCELADA] }
+        - in: query
+          name: desde
+          schema: { type: string, format: date }
+        - in: query
+          name: hasta
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Compras
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Compra' }
+    post:
+      tags: [Compras]
+      summary: Registrar compra con partidas (no afecta inventario hasta recibir)
+      x-roles: [ADMIN]
+      operationId: crearCompra
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proveedorId, fecha, partidas]
+              properties:
+                proveedorId: { type: integer }
+                fecha: { type: string, format: date }
+                notaFolio: { type: string, nullable: true, description: Folio de la nota o recibo del proveedor }
+                partidas:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [ingredienteId, cantidad, unidad, costoUnitario]
+                    properties:
+                      ingredienteId: { type: integer }
+                      cantidad: { type: number }
+                      unidad: { type: string }
+                      costoUnitario: { type: number, format: decimal }
+      responses:
+        '201':
+          description: Compra registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '400': { $ref: '#/components/responses/ValidacionFallida' }
+        '409': { $ref: '#/components/responses/ConflictoIdempotencia' }
+  /compras/{compraId}:
+    parameters:
+      - $ref: '#/components/parameters/CompraId'
+    get:
+      tags: [Compras]
+      summary: Consultar compra con partidas y recepción
+      x-roles: [ADMIN]
+      operationId: obtenerCompra
+      responses:
+        '200':
+          description: Compra
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /compras/{compraId}/recepcion:
+    parameters:
+      - $ref: '#/components/parameters/CompraId'
+    post:
+      tags: [Compras]
+      summary: Confirmar recepción (RN-20)
+      description: |
+        Registra por partida la cantidad aceptada y rechazada. Solo la aceptada entra a inventario como
+        lote nuevo con costo y caducidad (movimiento ENTRADA, origen RECEPCION). Se confirma una sola vez:
+        un reintento con la misma `Idempotency-Key` devuelve el resultado original; una segunda
+        confirmación con otra llave responde 409 `RECEPCION_YA_CONFIRMADA`.
+      x-roles: [ADMIN]
+      x-pendiente: DP-08 si ALMACEN puede registrar recepción
+      operationId: confirmarRecepcion
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [partidas]
+              properties:
+                partidas:
+                  type: array
+                  items:
+                    type: object
+                    required: [partidaId, cantidadAceptada]
+                    properties:
+                      partidaId: { type: integer }
+                      cantidadAceptada: { type: number, minimum: 0 }
+                      cantidadRechazada: { type: number, minimum: 0, default: 0 }
+                      motivoRechazo: { type: string, nullable: true, example: Llegó en mal estado }
+                      fechaCaducidad: { type: string, format: date, nullable: true, description: Obligatoria si el ingrediente controla caducidad }
+                      codigoLote: { type: string, nullable: true }
+            example:
+              partidas:
+                - { partidaId: 1, cantidadAceptada: 10, fechaCaducidad: '2026-12-06' }
+                - { partidaId: 2, cantidadAceptada: 4, cantidadRechazada: 1, motivoRechazo: Paquete roto }
+      responses:
+        '201':
+          description: Recepción confirmada; lotes y movimientos creados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  compra: { $ref: '#/components/schemas/Compra' }
+                  lotesCreados:
+                    type: array
+                    items: { $ref: '#/components/schemas/Lote' }
+        '409':
+          description: Recepción ya confirmada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: RECEPCION_YA_CONFIRMADA, mensaje: Esta compra ya fue recibida, detalles: { compraId: 77 }, traceId: mm13 }
+        '422':
+          description: Cantidades mayores a lo comprado o falta caducidad
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: CADUCIDAD_REQUERIDA, mensaje: Queso fresco requiere fecha de caducidad, detalles: { partidaId: 1 }, traceId: nn14 }
+
+  /ventas:
+    get:
+      tags: [Ventas]
+      summary: Listar ventas
+      x-roles: [ADMIN, CAJA, SERVICIO]
+      x-consumidores: [PM-04 Estados (verificar si el pedido está cobrado)]
+      operationId: listarVentas
+      parameters:
+        - in: query
+          name: pedidoId
+          schema: { type: integer }
+        - in: query
+          name: estadoPago
+          schema: { $ref: '#/components/schemas/EstadoPago' }
+        - in: query
+          name: fecha
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Ventas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Venta' }
+    post:
+      tags: [Ventas]
+      summary: Generar la venta desde un pedido
+      description: |
+        Consulta `GET /pedidos/{id}` en pedidos-menu y copia partidas, precios y total.
+        Un pedido tiene como máximo una venta vigente. La venta nace con estadoPago PENDIENTE.
+        No cambia el estado del pedido (RN-22). Puede crearse aunque el pedido siga PENDIENTE (DP-06).
+      x-roles: [ADMIN, CAJA]
+      operationId: crearVenta
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pedidoId]
+              properties:
+                pedidoId: { type: integer, example: 1052 }
+      responses:
+        '201':
+          description: Venta creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409':
+          description: El pedido ya tiene venta o está cancelado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                existe:
+                  value: { codigo: VENTA_YA_EXISTE, mensaje: El pedido ya tiene una venta, detalles: { ventaId: 880 }, traceId: oo15 }
+                cancelado:
+                  value: { codigo: PEDIDO_CANCELADO, mensaje: No se puede vender un pedido cancelado, traceId: pp16 }
+        '503': { $ref: '#/components/responses/ServicioNoDisponible' }
+  /ventas/{ventaId}:
+    parameters:
+      - $ref: '#/components/parameters/VentaId'
+    get:
+      tags: [Ventas]
+      summary: Consultar venta con pedido, pagos y comprobante
+      x-roles: [ADMIN, CAJA]
+      operationId: obtenerVenta
+      responses:
+        '200':
+          description: Venta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /ventas/{ventaId}/descuento:
+    parameters:
+      - $ref: '#/components/parameters/VentaId'
+    put:
+      tags: [Ventas]
+      summary: Aplicar descuento especial (RN-24)
+      description: CAJA lo solicita con `X-Autorizacion` (acción APLICAR_DESCUENTO); ADMIN lo aplica directo. Solo con estadoPago PENDIENTE.
+      x-roles: [ADMIN, CAJA]
+      operationId: aplicarDescuento
+      parameters:
+        - $ref: '#/components/parameters/XAutorizacion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [importe, motivo]
+              properties:
+                importe: { type: number, format: decimal, minimum: 0 }
+                motivo: { type: string, example: Cliente frecuente }
+      responses:
+        '200':
+          description: Descuento aplicado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '403': { $ref: '#/components/responses/AutorizacionRequerida' }
+        '409': { $ref: '#/components/responses/VentaNoPendiente' }
+  /ventas/{ventaId}/pagos:
+    parameters:
+      - $ref: '#/components/parameters/VentaId'
+    post:
+      tags: [Ventas]
+      summary: Registrar pago (uno o dos medios, RN-21)
+      description: |
+        La suma de los medios debe cubrir el total (después de descuento). Al cubrirse, estadoPago pasa a
+        PAGADO y se fija `fechaCobro`, que es la fecha que usa el reporte de ventas (RN-27).
+        No cambia el estado del pedido (RN-22). Propina opcional y separada (DP-07, pendiente).
+        Con bebidas en la venta, solicita `POST /consumos` (supuesto DP-03).
+      x-roles: [ADMIN, CAJA]
+      operationId: registrarPago
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [medios]
+              properties:
+                medios:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items:
+                    type: object
+                    required: [medio, importe]
+                    properties:
+                      medio: { type: string, enum: [EFECTIVO, TRANSFERENCIA, TARJETA] }
+                      importe: { type: number, format: decimal }
+                      referencia: { type: string, nullable: true }
+                      recibido: { type: number, format: decimal, nullable: true, description: Solo EFECTIVO, para calcular cambio }
+                propina: { type: number, format: decimal, nullable: true, x-pendiente: DP-07 }
+            example:
+              medios:
+                - { medio: EFECTIVO, importe: 100.00, recibido: 100.00 }
+                - { medio: TRANSFERENCIA, importe: 95.00, referencia: SPEI 4471 }
+      responses:
+        '201':
+          description: Pago registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '409': { $ref: '#/components/responses/VentaNoPendiente' }
+        '422':
+          description: Importes no cubren el total o más de dos medios
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: IMPORTE_NO_CUBRE_TOTAL, mensaje: Faltan $20.00 para cubrir el total, detalles: { total: 195.00, pagado: 175.00 }, traceId: qq17 }
+  /ventas/{ventaId}/cancelacion:
+    parameters:
+      - $ref: '#/components/parameters/VentaId'
+    post:
+      tags: [Ventas]
+      summary: Cancelar venta cobrada (solo propietaria, RN-23)
+      description: Registra motivo, importe, fecha, autorizador y reembolso si existe. Con reembolso, estadoPago pasa a REEMBOLSADO; sin él, a CANCELADO.
+      x-roles: [ADMIN]
+      operationId: cancelarVenta
+      parameters:
+        - $ref: '#/components/parameters/XAutorizacion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              properties:
+                motivo: { type: string }
+                reembolso:
+                  type: object
+                  nullable: true
+                  properties:
+                    importe: { type: number, format: decimal }
+                    medio: { type: string, enum: [EFECTIVO, TRANSFERENCIA, TARJETA] }
+      responses:
+        '200':
+          description: Venta cancelada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '403': { $ref: '#/components/responses/AutorizacionRequerida' }
+        '409':
+          description: La venta ya está cancelada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: VENTA_YA_CANCELADA, mensaje: La venta ya fue cancelada, traceId: rr18 }
+  /cortes-caja:
+    post:
+      tags: [Ventas]
+      summary: Registrar corte de caja del día (RN-28, prioridad Debería)
+      x-roles: [ADMIN]
+      operationId: registrarCorte
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fecha, efectivoContado]
+              properties:
+                fecha: { type: string, format: date }
+                efectivoContado: { type: number, format: decimal }
+                cajeroId: { type: integer }
+                observaciones: { type: string }
+      responses:
+        '201':
+          description: Corte con esperado por medio y diferencia
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CorteCaja' }
+        '409':
+          description: Ya existe corte para la fecha
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { codigo: CORTE_YA_EXISTE, mensaje: Ya hay corte para 2026-12-02, traceId: ss19 }
+
+  /ventas/{ventaId}/comprobante:
+    parameters:
+      - $ref: '#/components/parameters/VentaId'
+    post:
+      tags: [Comprobantes]
+      summary: Emitir ticket interno de una venta pagada
+      description: Si ya existe, responde 200 con el mismo comprobante (no duplica folio).
+      x-roles: [ADMIN, CAJA]
+      operationId: emitirComprobante
+      responses:
+        '201':
+          description: Comprobante emitido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comprobante' }
+        '200':
+          description: Ya existía; se devuelve el mismo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comprobante' }
+        '409': { $ref: '#/components/responses/VentaNoPagada' }
+  /comprobantes/{folio}:
+    parameters:
+      - in: path
+        name: folio
+        required: true
+        schema: { type: string, example: T-000123 }
+    get:
+      tags: [Comprobantes]
+      summary: Consultar comprobante por folio
+      x-roles: [ADMIN, CAJA]
+      operationId: obtenerComprobante
+      responses:
+        '200':
+          description: Comprobante
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comprobante' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /reportes/ventas:
+    get:
+      tags: [Reportes]
+      summary: Reporte de ventas por periodo (RN-27)
+      description: |
+        Ingresos = ventas PAGADAS cuya `fechaCobro` cae en el periodo. PENDIENTES se informan aparte.
+        CANCELADAS y REEMBOLSADAS no suman (se informan aparte con su importe).
+      x-roles: [ADMIN]
+      operationId: reporteVentas
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - in: query
+          name: agrupar
+          schema: { type: string, enum: [DIA, SEMANA, MES], default: DIA }
+      responses:
+        '200':
+          description: Reporte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteVentas' }
+        '422': { $ref: '#/components/responses/PeriodoInvalido' }
+  /reportes/compras:
+    get:
+      tags: [Reportes]
+      summary: Reporte de compras por periodo, proveedor e ingrediente (I-06)
+      description: Incluye compras con recepción confirmada; el importe usa la cantidad aceptada.
+      x-roles: [ADMIN]
+      x-pendiente: PD-03-03 confirmar si cuenta la fecha de compra o la de recepción
+      operationId: reporteCompras
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - in: query
+          name: proveedorId
+          schema: { type: integer }
+        - in: query
+          name: ingredienteId
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Reporte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteCompras' }
+        '422': { $ref: '#/components/responses/PeriodoInvalido' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token emitido por Identidad (pedidos-menu, PM-07). Las llamadas entre backends usan un token de servicio con rol SERVICIO.
+  parameters:
+    IngredienteId:
+      in: path
+      name: ingredienteId
+      required: true
+      schema: { type: integer }
+    CompraId:
+      in: path
+      name: compraId
+      required: true
+      schema: { type: integer }
+    VentaId:
+      in: path
+      name: ventaId
+      required: true
+      schema: { type: integer }
+    Desde:
+      in: query
+      name: desde
+      required: true
+      schema: { type: string, format: date }
+    Hasta:
+      in: query
+      name: hasta
+      required: true
+      schema: { type: string, format: date }
+    Pagina:
+      in: query
+      name: pagina
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limite:
+      in: query
+      name: limite
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string }
+      description: Llave única por intención. Mismo cuerpo → misma respuesta; otro cuerpo → 409.
+    XAutorizacion:
+      in: header
+      name: X-Autorizacion
+      required: false
+      schema: { type: string }
+      description: Token de `POST /auth/autorizaciones` (pedidos-menu). Se valida contra Identidad.
+  responses:
+    SinPermiso:
+      description: El rol no permite la acción
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SIN_PERMISO, mensaje: Su rol no permite esta acción, traceId: tt20 }
+    AutorizacionRequerida:
+      description: Falta autorización de la propietaria o expiró
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: AUTORIZACION_REQUERIDA, mensaje: Esta acción requiere autorización de la administradora, traceId: uu21 }
+    NoEncontrado:
+      description: Recurso inexistente
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: NO_ENCONTRADO, mensaje: El recurso no existe, traceId: vv22 }
+    ValidacionFallida:
+      description: Datos inválidos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: VALIDACION_FALLIDA, mensaje: Datos inválidos, traceId: ww23 }
+    ConflictoIdempotencia:
+      description: Llave reutilizada con otro cuerpo
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: IDEMPOTENCIA_CONFLICTO, mensaje: La llave ya se usó con otros datos, traceId: xx24 }
+    SaldoInsuficiente:
+      description: El lote no tiene saldo suficiente
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SALDO_INSUFICIENTE, mensaje: El lote solo tiene 0.8 kg, traceId: yy25 }
+    VentaNoPendiente:
+      description: La venta ya está pagada o cancelada
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: VENTA_NO_PENDIENTE, mensaje: La venta ya fue pagada, traceId: zz26 }
+    VentaNoPagada:
+      description: Solo se emite comprobante de ventas pagadas
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: VENTA_NO_PAGADA, mensaje: La venta aún no está pagada, traceId: ab27 }
+    PeriodoInvalido:
+      description: desde > hasta o periodo mayor a 366 días
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: PERIODO_INVALIDO, mensaje: La fecha inicial es posterior a la final, traceId: bc28 }
+    ServicioNoDisponible:
+      description: pedidos-menu no respondió; no se aplicó ningún cambio
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SERVICIO_NO_DISPONIBLE, mensaje: Pedidos no responde; intente de nuevo, traceId: cd29 }
+  schemas:
+    Error:
+      type: object
+      required: [codigo, mensaje, traceId]
+      properties:
+        codigo: { type: string }
+        mensaje: { type: string }
+        detalles: { type: object, additionalProperties: true }
+        traceId: { type: string }
+    Paginacion:
+      type: object
+      properties:
+        pagina: { type: integer }
+        limite: { type: integer }
+        total: { type: integer }
+    Origen:
+      type: object
+      required: [tipo, id]
+      properties:
+        tipo: { type: string, enum: [PREPARACION_LOTE, PREPARACION_PEDIDO, VENTA, RECEPCION, AJUSTE, CONTEO, MERMA, CADUCIDAD] }
+        id: { type: string }
+    IngredienteEntrada:
+      type: object
+      required: [nombre, unidadBase]
+      properties:
+        nombre: { type: string, example: Queso fresco }
+        unidadBase: { type: string, enum: [kg, l, pza] }
+        controlaCaducidad: { type: boolean, default: false }
+        existenciaMinima: { type: number, nullable: true }
+        esBebida: { type: boolean, default: false, description: Refrescos y aguas sin receta (RN-15) }
+        activo: { type: boolean, default: true }
+    Ingrediente:
+      allOf:
+        - $ref: '#/components/schemas/IngredienteEntrada'
+        - type: object
+          properties:
+            id: { type: integer }
+    EstadoLote:
+      type: string
+      enum: [UTILIZABLE, POR_VENCER, VENCIDO, AGOTADO]
+    Lote:
+      type: object
+      properties:
+        id: { type: integer }
+        ingredienteId: { type: integer }
+        codigo: { type: string, nullable: true }
+        fechaCaducidad: { type: string, format: date, nullable: true }
+        saldo: { type: number }
+        unidad: { type: string }
+        costoUnitario: { type: number, format: decimal }
+        estado: { $ref: '#/components/schemas/EstadoLote' }
+        compraId: { type: integer, nullable: true }
+        recibidoEn: { type: string, format: date-time }
+    Existencia:
+      type: object
+      properties:
+        ingredienteId: { type: integer }
+        nombre: { type: string }
+        unidad: { type: string }
+        saldoUtilizable: { type: number }
+        saldoVencido: { type: number }
+        bajoMinimo: { type: boolean }
+        lotes:
+          type: array
+          items: { $ref: '#/components/schemas/Lote' }
+    TipoMovimiento:
+      type: string
+      enum: [ENTRADA, CONSUMO, MERMA, CADUCIDAD, AJUSTE]
+    Movimiento:
+      type: object
+      properties:
+        id: { type: integer }
+        tipo: { $ref: '#/components/schemas/TipoMovimiento' }
+        loteId: { type: integer }
+        ingredienteId: { type: integer }
+        cantidad: { type: number, description: Positiva en entradas, negativa en salidas }
+        unidad: { type: string }
+        saldoAnterior: { type: number }
+        saldoNuevo: { type: number }
+        origen: { $ref: '#/components/schemas/Origen' }
+        motivo: { type: string, nullable: true }
+        usuarioId: { type: integer }
+        autorizadoPor: { type: integer, nullable: true }
+        idempotencyKey: { type: string, nullable: true }
+        fecha: { type: string, format: date-time }
+    InsumoSolicitado:
+      type: object
+      required: [ingredienteId, cantidad, unidad]
+      properties:
+        ingredienteId: { type: integer }
+        cantidad: { type: number }
+        unidad: { type: string, enum: [kg, g, l, ml, pza] }
+    ResultadoVerificacion:
+      type: object
+      properties:
+        alcanza: { type: boolean }
+        faltantes:
+          type: array
+          items:
+            type: object
+            properties:
+              ingredienteId: { type: integer }
+              nombre: { type: string }
+              requerido: { type: number }
+              disponible: { type: number }
+              unidad: { type: string }
+        lotesPorVencer:
+          type: array
+          items: { $ref: '#/components/schemas/Lote' }
+    ResultadoConsumo:
+      type: object
+      properties:
+        origen: { $ref: '#/components/schemas/Origen' }
+        reintento: { type: boolean, description: true si la llave ya existía }
+        movimientos:
+          type: array
+          items: { $ref: '#/components/schemas/Movimiento' }
+    Conteo:
+      type: object
+      properties:
+        id: { type: integer }
+        registradoPor: { type: integer }
+        fecha: { type: string, format: date-time }
+        lineas:
+          type: array
+          items:
+            type: object
+            properties:
+              loteId: { type: integer }
+              saldoSistema: { type: number }
+              cantidadContada: { type: number }
+              diferencia: { type: number }
+        estado: { type: string, enum: [REGISTRADO, AJUSTADO, DESCARTADO] }
+    ProveedorEntrada:
+      type: object
+      required: [nombre]
+      properties:
+        nombre: { type: string }
+        telefono: { type: string }
+        direccion: { type: string }
+        productos: { type: array, items: { type: integer }, description: ingredienteId que surte }
+        activo: { type: boolean, default: true }
+    Proveedor:
+      allOf:
+        - $ref: '#/components/schemas/ProveedorEntrada'
+        - type: object
+          properties:
+            id: { type: integer }
+    Compra:
+      type: object
+      properties:
+        id: { type: integer }
+        proveedorId: { type: integer }
+        fecha: { type: string, format: date }
+        notaFolio: { type: string, nullable: true }
+        estado: { type: string, enum: [REGISTRADA, RECIBIDA, RECIBIDA_PARCIAL, CANCELADA] }
+        partidas:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              ingredienteId: { type: integer }
+              cantidad: { type: number }
+              unidad: { type: string }
+              costoUnitario: { type: number, format: decimal }
+              cantidadAceptada: { type: number, nullable: true }
+              cantidadRechazada: { type: number, nullable: true }
+              motivoRechazo: { type: string, nullable: true }
+        total: { type: number, format: decimal }
+        totalRecibido: { type: number, format: decimal, nullable: true }
+        recibidaEn: { type: string, format: date-time, nullable: true }
+        registradoPor: { type: integer }
+    EstadoPago:
+      type: string
+      enum: [PENDIENTE, PAGADO, CANCELADO, REEMBOLSADO]
+    Venta:
+      type: object
+      properties:
+        id: { type: integer, example: 880 }
+        pedidoId: { type: integer, example: 1052 }
+        estadoPago: { $ref: '#/components/schemas/EstadoPago' }
+        partidas:
+          type: array
+          items:
+            type: object
+            properties:
+              platilloId: { type: integer }
+              nombre: { type: string }
+              cantidad: { type: integer }
+              precioUnitario: { type: number, format: decimal }
+              importe: { type: number, format: decimal }
+        subtotal: { type: number, format: decimal }
+        descuento: { type: number, format: decimal }
+        total: { type: number, format: decimal }
+        propina: { type: number, format: decimal, nullable: true }
+        pagos:
+          type: array
+          items:
+            type: object
+            properties:
+              medio: { type: string, enum: [EFECTIVO, TRANSFERENCIA, TARJETA] }
+              importe: { type: number, format: decimal }
+              referencia: { type: string, nullable: true }
+              cambio: { type: number, format: decimal, nullable: true }
+        fechaCobro: { type: string, format: date-time, nullable: true }
+        cancelacion:
+          type: object
+          nullable: true
+          properties:
+            motivo: { type: string }
+            importe: { type: number, format: decimal }
+            autorizadoPor: { type: integer }
+            reembolso: { type: number, format: decimal, nullable: true }
+            fecha: { type: string, format: date-time }
+        comprobanteFolio: { type: string, nullable: true }
+        registradoPor: { type: integer }
+        registradoEn: { type: string, format: date-time }
+    Comprobante:
+      type: object
+      description: Ticket interno (RN-25). No es CFDI.
+      properties:
+        folio: { type: string, example: T-000123 }
+        ventaId: { type: integer }
+        establecimiento: { type: string, example: Cocina Económica }
+        fechaHora: { type: string, format: date-time }
+        partidas:
+          type: array
+          items:
+            type: object
+            properties:
+              descripcion: { type: string }
+              cantidad: { type: integer }
+              precioUnitario: { type: number, format: decimal }
+              importe: { type: number, format: decimal }
+        descuento: { type: number, format: decimal }
+        total: { type: number, format: decimal }
+        formasPago:
+          type: array
+          items:
+            type: object
+            properties:
+              medio: { type: string }
+              importe: { type: number, format: decimal }
+        leyenda: { type: string, example: Comprobante interno sin validez fiscal }
+    CorteCaja:
+      type: object
+      properties:
+        fecha: { type: string, format: date }
+        esperadoPorMedio:
+          type: object
+          properties:
+            EFECTIVO: { type: number, format: decimal }
+            TRANSFERENCIA: { type: number, format: decimal }
+            TARJETA: { type: number, format: decimal }
+        efectivoContado: { type: number, format: decimal }
+        diferenciaEfectivo: { type: number, format: decimal }
+        ventasPagadas: { type: integer }
+        registradoPor: { type: integer }
+    ReporteVentas:
+      type: object
+      properties:
+        desde: { type: string, format: date }
+        hasta: { type: string, format: date }
+        criterio: { type: string, example: Ventas PAGADAS por fecha de cobro }
+        totalIngresos: { type: number, format: decimal }
+        numeroVentas: { type: integer }
+        porMedio:
+          type: object
+          additionalProperties: { type: number }
+        periodos:
+          type: array
+          items:
+            type: object
+            properties:
+              periodo: { type: string, example: '2026-12-02' }
+              ingresos: { type: number, format: decimal }
+              ventas: { type: integer }
+        pendientes:
+          type: object
+          properties:
+            numero: { type: integer }
+            importe: { type: number, format: decimal }
+        canceladas:
+          type: object
+          properties:
+            numero: { type: integer }
+            importe: { type: number, format: decimal }
+        masVendidos:
+          type: array
+          items:
+            type: object
+            properties:
+              platilloId: { type: integer }
+              nombre: { type: string }
+              cantidad: { type: integer }
+        detalle:
+          type: array
+          items: { $ref: '#/components/schemas/Venta' }
+    ReporteCompras:
+      type: object
+      properties:
+        desde: { type: string, format: date }
+        hasta: { type: string, format: date }
+        totalGasto: { type: number, format: decimal }
+        porProveedor:
+          type: array
+          items:
+            type: object
+            properties:
+              proveedorId: { type: integer }
+              nombre: { type: string }
+              total: { type: number, format: decimal }
+        porIngrediente:
+          type: array
+          items:
+            type: object
+            properties:
+              ingredienteId: { type: integer }
+              nombre: { type: string }
+              cantidad: { type: number }
+              unidad: { type: string }
+              total: { type: number, format: decimal }
+        detalle:
+          type: array
+          items: { $ref: '#/components/schemas/Compra' }

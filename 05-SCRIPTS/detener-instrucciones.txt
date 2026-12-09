@@ -1,0 +1,9 @@
+Para detener el sistema, cierra las ventanas de PowerShell que abrió iniciar-sistema.ps1
+(cada ventana lleva en su título el nombre y el puerto del servicio).
+
+Alternativamente, identifica el PID que escucha en cada puerto con:
+
+Get-NetTCPConnection -LocalPort 3000,3001,3002,3003,3004,3005,3006,3007,3008,3009,3010,3011,5173 -State Listen |
+  Select-Object LocalPort,OwningProcess
+
+No uses Stop-Process sin revisar primero el PID.

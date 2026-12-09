@@ -1,0 +1,13 @@
+@baseUrl = http://localhost:3000
+
+### Reporte del día, todos los estados
+GET {{baseUrl}}/reportes/ventas?fechaInicio=2026-12-01&fechaFin=2026-12-01&estado=TODAS
+
+### Filtrar por método de pago aplicado
+GET {{baseUrl}}/reportes/ventas?fechaInicio=2026-12-01&fechaFin=2026-12-01&metodo=TARJETA&estado=TODAS
+
+### Filtrar solo las ventas pagadas
+GET {{baseUrl}}/reportes/ventas?fechaInicio=2026-12-01&fechaFin=2026-12-01&estado=PAGADA
+
+### Fechas inválidas en orden: debe responder 400
+GET {{baseUrl}}/reportes/ventas?fechaInicio=2026-12-31&fechaFin=2026-12-01

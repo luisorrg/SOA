@@ -1,0 +1,404 @@
+
+/* =========================================
+   SIDEBAR - COCINA ECONÓMICA
+========================================= */
+
+.app-sidebar {
+  width: 270px;
+  height: 100vh;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 100;
+
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px 16px;
+
+  color: #fffdf8;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(216, 185, 120, 0.10), transparent 30%),
+    linear-gradient(180deg, #263b32 0%, #202f29 100%);
+
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 8px 0 30px rgba(29, 42, 34, 0.09);
+}
+
+/* =========================================
+   MARCA
+========================================= */
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 5px 7px 26px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.app-brand-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+
+  display: grid;
+  place-items: center;
+
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 15px;
+  background: linear-gradient(145deg, #e3c98f, #c9a968);
+  color: #263b32;
+
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.12);
+}
+
+.app-brand-text {
+  min-width: 0;
+}
+
+.app-brand b {
+  display: block;
+  color: #fffdf8;
+  font-family: 'Playfair Display', serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.app-brand small {
+  display: block;
+  margin-top: 5px;
+  color: #c2cbbd;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+}
+
+/* =========================================
+   CONTENIDO DEL MENÚ
+========================================= */
+
+.app-sidebar-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 9px 2px 15px;
+
+  scrollbar-width: thin;
+  scrollbar-color: #71836a transparent;
+}
+
+.app-sidebar-content::-webkit-scrollbar {
+  width: 5px;
+}
+
+.app-sidebar-content::-webkit-scrollbar-thumb {
+  border-radius: 10px;
+  background: #71836a;
+}
+
+.app-sidebar-label {
+  display: block;
+  padding: 5px 11px 13px;
+
+  color: #aebcaf;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+}
+
+/* =========================================
+   ELEMENTOS PRINCIPALES
+========================================= */
+
+.app-nav-sections {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.app-nav-group {
+  min-width: 0;
+}
+
+.app-nav-item {
+  position: relative;
+  width: 100%;
+  min-height: 46px;
+
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+
+  background: transparent;
+  color: #d5ddd3;
+
+  text-align: left;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.app-nav-item:hover {
+  background: rgba(255, 255, 255, 0.075);
+  color: #fffdf8;
+}
+
+.app-nav-item > svg:first-child {
+  flex-shrink: 0;
+  color: #d8b978;
+  transition: transform 0.2s ease;
+}
+
+.app-nav-item:hover > svg:first-child {
+  transform: scale(1.07);
+}
+
+/* ELEMENTO ACTIVO */
+
+.app-nav-item.active {
+  border-color: rgba(216, 185, 120, 0.15);
+  background: linear-gradient(100deg, #52664f, #465d48);
+  color: #fffdf8;
+
+  box-shadow:
+    inset 3px 0 #d8b978,
+    0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.app-nav-item.active > svg:first-child {
+  color: #e6ca8e;
+}
+
+/* =========================================
+   GRUPOS DESPLEGABLES
+========================================= */
+
+.app-nav-parent {
+  margin-top: 2px;
+}
+
+.app-nav-parent.expanded {
+  background: rgba(255, 255, 255, 0.075);
+  color: #fffdf8;
+}
+
+.app-nav-parent.expanded > svg:first-child {
+  color: #e2c98f;
+}
+
+.app-nav-parent span,
+.app-subitem span {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: #aebcaf;
+  transition: transform 0.25s ease;
+}
+
+.app-chevron.rotated {
+  transform: rotate(180deg);
+}
+
+/* =========================================
+   SUBMENÚS
+========================================= */
+
+.app-submenu {
+  display: grid;
+  gap: 3px;
+
+  margin: 5px 0 9px 19px;
+  padding: 5px 0 5px 12px;
+
+  border-left: 1px solid rgba(216, 185, 120, 0.32);
+
+  animation: submenuAppear 0.2s ease;
+}
+
+@keyframes submenuAppear {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.app-subitem {
+  width: 100%;
+  min-height: 39px;
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+
+  background: transparent;
+  color: #bdc9bc;
+
+  text-align: left;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.app-subitem > svg {
+  flex-shrink: 0;
+  color: #b7c2ae;
+  transition: color 0.2s ease;
+}
+
+.app-subitem:hover {
+  background: rgba(255, 255, 255, 0.075);
+  color: #fffdf8;
+}
+
+.app-subitem:hover > svg {
+  color: #e2c98f;
+}
+
+.app-subitem.active {
+  border-color: rgba(216, 185, 120, 0.14);
+  background: rgba(216, 185, 120, 0.14);
+  color: #fffdf8;
+  font-weight: 700;
+}
+
+.app-subitem.active > svg {
+  color: #e2c98f;
+}
+
+/* =========================================
+   PIE DEL MENÚ
+========================================= */
+
+.app-sidebar-footer {
+  display: grid;
+  gap: 5px;
+
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.app-sidebar-version {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 11px 3px;
+}
+
+.app-sidebar-version span {
+  color: #c8d0c3;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+}
+
+.app-sidebar-version small {
+  color: #849487;
+  font-size: 9px;
+}
+
+/* CERRAR SESIÓN */
+
+.app-nav-item.logout:hover {
+  border-color: rgba(196, 119, 84, 0.12);
+  background: rgba(196, 119, 84, 0.15);
+  color: #f2b49a;
+}
+
+.app-nav-item.logout:hover > svg:first-child {
+  color: #f2b49a;
+}
+
+/* =========================================
+   TABLETS
+========================================= */
+
+@media (max-width: 900px) {
+  .app-sidebar {
+    width: 245px;
+    padding: 21px 13px 14px;
+  }
+
+  .app-brand {
+    gap: 10px;
+  }
+
+  .app-brand b {
+    font-size: 13px;
+  }
+
+  .app-nav-item {
+    font-size: 11px;
+  }
+
+  .app-subitem {
+    font-size: 10px;
+  }
+}
+
+/* =========================================
+   PANTALLAS PEQUEÑAS
+========================================= */
+
+@media (max-width: 700px) {
+  .app-sidebar {
+    width: min(290px, 85vw);
+    box-shadow: 10px 0 35px rgba(0, 0, 0, 0.22);
+  }
+}
+
+@media (max-height: 650px) {
+  .app-sidebar {
+    padding-top: 15px;
+  }
+
+  .app-brand {
+    padding-bottom: 16px;
+  }
+
+  .app-nav-item {
+    min-height: 41px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .app-subitem {
+    min-height: 35px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  .app-sidebar-version {
+    padding-top: 9px;
+  }
+}

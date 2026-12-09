@@ -1,0 +1,15 @@
+**/.env
+**/node_modules/
+**/dist/
+**/coverage/
+**/*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+**/.env.respaldo
+**/.env.*
+!**/.env.example
+
+**/.env.respaldo
+**/.env.*
+!**/.env.example
