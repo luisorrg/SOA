@@ -160,3 +160,44 @@ export function listarReporteCompras(desde: string, hasta: string) {
 
 export const obtenerCompraReporte = (id: number) =>
   apiRequest<CompraReporteApi>(API_IV04, `/api/reportes/compras/${id}`);
+
+// ---- PM-03 · pedidos disponibles para cobrar ----
+const API_PM03 = (import.meta.env.VITE_PM03_URL || 'http://127.0.0.1:3004').replace(/\/$/, '');
+
+export interface PedidoCobrable {
+  id: number;
+  folio: string;
+  estado: string;
+  nombreCliente: string;
+  total: number;
+}
+
+export interface PartidaPedido {
+  nombre: string;
+  cantidad: number;
+  importe: number;
+}
+
+/** Pedidos de PM-03 que todavía no tienen venta y no están cancelados. */
+export async function listarPedidosCobrables(pedidosConVenta: Set<number>): Promise<PedidoCobrable[]> {
+  const filas = await apiRequest<Array<Record<string, unknown>>>(API_PM03, '/api/pedidos?limite=100');
+  return (Array.isArray(filas) ? filas : [])
+    .map(p => ({
+      id: Number(p.id),
+      folio: String(p.folio ?? `Pedido #${p.id}`),
+      estado: String(p.estado ?? ''),
+      nombreCliente: String(p.nombre_cliente ?? 'Cliente mostrador'),
+      total: aNumero(p.total),
+    }))
+    .filter(p => p.estado !== 'CANCELADO' && !pedidosConVenta.has(p.id));
+}
+
+/** Platillos de un pedido (PM-03), con su precio congelado. */
+export async function obtenerPartidasPedido(pedidoId: number): Promise<PartidaPedido[]> {
+  const pedido = await apiRequest<{ partidas?: Array<Record<string, unknown>> }>(API_PM03, `/api/pedidos/${pedidoId}`);
+  return (pedido.partidas ?? []).map(p => ({
+    nombre: String(p.nombre ?? `Platillo #${p.platillo_id}`),
+    cantidad: Number(p.cantidad ?? 0),
+    importe: aNumero(p.importe),
+  }));
+}

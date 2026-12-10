@@ -17,8 +17,12 @@ import {
   API_IV04,
   aNumero,
   crearVenta,
+  listarPedidosCobrables,
   listarVentas,
+  obtenerPartidasPedido,
   obtenerVenta,
+  type PartidaPedido,
+  type PedidoCobrable,
   type VentaApi
 } from '../../../services/ventas.service';
 
@@ -28,6 +32,7 @@ type Sale = {
   id: number;
   folio: string;
   pedido: string;
+  pedidoId: number;
   cliente: string;
   cajero: string;
   fecha: string;
@@ -46,6 +51,7 @@ function aVenta(v: VentaApi): Sale {
     id: Number(v.id),
     folio: v.folio,
     pedido: `Pedido #${v.pedidoId}`,
+    pedidoId: Number(v.pedidoId),
     cliente: 'Público en general',
     cajero: '—',
     fecha: String(v.vendidoEn ?? '').slice(0, 10),
@@ -83,6 +89,40 @@ export default function Ventas() {
   const [newOrder, setNewOrder] = useState('');
   const [newClient, setNewClient] = useState('Público en general');
   const [notice, setNotice] = useState('');
+  const [pedidos, setPedidos] = useState<PedidoCobrable[]>([]);
+  const [pedidoPartidas, setPedidoPartidas] = useState<PartidaPedido[]>([]);
+  const [loadingPedidos, setLoadingPedidos] = useState(false);
+
+  async function openNew() {
+    setNewOrder('');
+    setPedidoPartidas([]);
+    setShowNew(true);
+    setLoadingPedidos(true);
+    try {
+      const conVenta = new Set(sales.map(s => s.pedidoId));
+      setPedidos(await listarPedidosCobrables(conVenta));
+    } catch (error) {
+      setPedidos([]);
+      setNotice(
+        error instanceof Error
+          ? `No se pudieron cargar los pedidos de PM-03: ${error.message}`
+          : 'No se pudieron cargar los pedidos de PM-03.'
+      );
+    } finally {
+      setLoadingPedidos(false);
+    }
+  }
+
+  async function selectOrder(value: string) {
+    setNewOrder(value);
+    setPedidoPartidas([]);
+    if (!value) return;
+    try {
+      setPedidoPartidas(await obtenerPartidasPedido(Number(value)));
+    } catch {
+      // El cobro se puede crear igual; IV-04 lee las partidas del pedido.
+    }
+  }
 
   const loadSales = useCallback(async () => {
     setLoading(true);
@@ -163,8 +203,11 @@ export default function Ventas() {
       const venta = await crearVenta(pedidoId);
       setShowNew(false);
       setNewOrder('');
-      setNotice(`Venta ${venta.folio} lista para cobro por ${money(aNumero(venta.total))}.`);
+      setNotice(
+        `Venta ${venta.folio} creada por ${money(aNumero(venta.total))}. Regístrale el cobro en Ventas y reportes → Pagos.`
+      );
       await loadSales();
+      await openDetail(aVenta(venta));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No se pudo crear la venta.');
     } finally {
@@ -255,9 +298,15 @@ export default function Ventas() {
             </p>
           </div>
 
-          <span className="fe04-count">
-            {filtered.length} resultados
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="fe04-count">
+              {filtered.length} resultados
+            </span>
+            <button className="fe04-primary" onClick={() => void openNew()}>
+              <Plus size={16} />
+              Nueva venta
+            </button>
+          </div>
         </div>
 
         {/* BUSCADOR Y FILTRO */}
@@ -506,15 +555,37 @@ export default function Ventas() {
             </p>
 
             <label className="fe04-field">
-              Número de pedido (PM-03)
+              Pedido a cobrar
 
-              <input
+              <select
                 value={newOrder}
-                onChange={e => setNewOrder(e.target.value)}
-                placeholder="Ej. 1"
-                inputMode="numeric"
-              />
+                onChange={e => void selectOrder(e.target.value)}
+              >
+                <option value="">
+                  {loadingPedidos
+                    ? 'Cargando pedidos…'
+                    : pedidos.length
+                      ? 'Selecciona un pedido'
+                      : 'No hay pedidos pendientes de cobro'}
+                </option>
+                {pedidos.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.folio} · {p.nombreCliente} · {money(p.total)} ({p.estado.replace('_', ' ').toLowerCase()})
+                  </option>
+                ))}
+              </select>
             </label>
+
+            {pedidoPartidas.length > 0 && (
+              <div className="fe04-demo-note">
+                {pedidoPartidas.map((p, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{p.cantidad} × {p.nombre}</span>
+                    <b>{money(p.importe)}</b>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <label className="fe04-field">
               Cliente

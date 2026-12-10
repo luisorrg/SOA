@@ -89,6 +89,12 @@ export function configuration(env: NodeJS.ProcessEnv = process.env) {
       serverPublicKey: env.MYSQL_SERVER_PUBLIC_KEY
         ? readFileSync(env.MYSQL_SERVER_PUBLIC_KEY, 'utf8')
         : undefined,
+      // MySQL 8 (caching_sha2_password) sin TLS: pedir la llave pública solo en loopback
+      // o con MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL=true. Con MYSQL_SERVER_PUBLIC_KEY no hace falta.
+      allowPublicKeyRetrieval:
+        !env.MYSQL_SERVER_PUBLIC_KEY &&
+        (['localhost', '127.0.0.1', '::1'].includes(env.MYSQL_HOST ?? '127.0.0.1') ||
+          env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true'),
       ssl: env.MYSQL_SSL_CA
         ? { ca: readFileSync(env.MYSQL_SSL_CA), rejectUnauthorized: true }
         : undefined,

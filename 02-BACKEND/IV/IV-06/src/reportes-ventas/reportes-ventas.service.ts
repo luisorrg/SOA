@@ -53,6 +53,13 @@ export class ReportesVentasService implements OnModuleDestroy {
       user: config.get<string>('DB_USER', 'root'),
       password: config.get<string>('DB_PASSWORD', ''),
       database: config.get<string>('DB_NAME', 'cocina_economica'),
+      // MySQL 8 (caching_sha2_password) sin TLS necesita pedir la llave pública del servidor.
+      // Solo se permite en localhost (no hay red de por medio) o con DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true.
+      ...({
+        allowPublicKeyRetrieval:
+          ['localhost', '127.0.0.1', '::1'].includes(String(config.get<string>('DB_HOST', 'localhost'))) ||
+          process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
+      } as {}),
       waitForConnections: true,
       connectionLimit: 10,
       decimalNumbers: true,

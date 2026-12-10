@@ -110,7 +110,24 @@ export class RecetasService {
   }
 
   async listarRecetas(): Promise<Receta[]> {
-    return this.recetasRepository.listarTodas();
+    const recetas = await this.recetasRepository.listarTodas();
+    // La tabla de recetas no guarda el nombre: se completa con el catálogo de PM-01.
+    return Promise.all(
+      recetas.map(async (receta) => ({
+        ...receta,
+        nombrePlatillo: receta.nombrePlatillo ?? (await this.nombreDePlatillo(receta.platilloId)),
+      })),
+    );
+  }
+
+  /** Nombre del platillo en PM-01; si PM-01 no responde, se usa "Platillo #id". */
+  private async nombreDePlatillo(platilloId: number): Promise<string> {
+    try {
+      const platillo = await this.platillosGateway.obtenerPlatilloPorId(platilloId);
+      return platillo?.nombre ?? `Platillo #${platilloId}`;
+    } catch {
+      return `Platillo #${platilloId}`;
+    }
   }
 
   async obtenerRecetaPorId(recetaId: number): Promise<Receta> {
@@ -190,7 +207,7 @@ export class RecetasService {
     return {
       recetaId: receta.id,
       platilloId: receta.platilloId,
-      nombrePlatillo: receta.nombrePlatillo ?? `Platillo #${receta.platilloId}`,
+      nombrePlatillo: receta.nombrePlatillo ?? (await this.nombreDePlatillo(receta.platilloId)),
       version: receta.version,
       rendimientoPorcionesBase: receta.rendimientoPorciones,
       porcionesSolicitadas,

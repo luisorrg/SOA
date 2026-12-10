@@ -1,4 +1,6 @@
-import { createPool } from 'mysql2/promise';
+import { createPool, type PoolOptions } from 'mysql2/promise';
+
+const LOOPBACK = ['localhost', '127.0.0.1', '::1'];
 
 export const MYSQL_POOL = 'MYSQL_POOL';
 
@@ -6,8 +8,9 @@ export const mysqlProvider = {
   provide: MYSQL_POOL,
 
   useFactory: () => {
-    return createPool({
-      host: process.env.DB_HOST ?? 'localhost',
+    const host = process.env.DB_HOST ?? 'localhost';
+    const opciones: PoolOptions & { allowPublicKeyRetrieval?: boolean } = {
+      host,
       port: Number(process.env.DB_PORT || 3306),
 
       user: process.env.DB_USER,
@@ -24,6 +27,10 @@ export const mysqlProvider = {
       enableKeepAlive: true,
       // DECIMAL(10,2) llega como número (19.99) y no como texto ("19.99").
       decimalNumbers: true,
-    });
+      // MySQL 8 sin TLS: en localhost se permite pedir la llave pública (caching_sha2_password).
+      allowPublicKeyRetrieval:
+        LOOPBACK.includes(host) || process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
+    };
+    return createPool(opciones);
   },
 };

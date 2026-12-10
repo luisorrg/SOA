@@ -1,6 +1,12 @@
 import { authFetch } from '../../services/api';
 import { getSessionUser } from '../../services/auth.service';
-import { hoyCompacto, listarPlatillosConReceta, type PlatilloConReceta } from '../../services/cocina.service';
+import {
+  hoyCompacto,
+  listarPlatillosConReceta,
+  normalizarCalculo,
+  normalizarPreparacion,
+  type PlatilloConReceta
+} from '../../services/cocina.service';
 import { useEffect, useState } from 'react';
 import {
   Flame,
@@ -87,7 +93,7 @@ export default function VistaCocina() {
       const res = await authFetch(PM06_URL);
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data)) setLotes(data);
+      if (Array.isArray(data)) setLotes(data.map(normalizarPreparacion));
     } catch {
       // Sin conexión activa
     }
@@ -116,7 +122,7 @@ export default function VistaCocina() {
         return;
       }
 
-      setCalculo(data);
+      setCalculo(normalizarCalculo(data));
     } catch {
       setErrorCalculo(
         'No se pudo obtener el cálculo de ingredientes. Verifica la conexión con cocina.'
@@ -200,7 +206,7 @@ export default function VistaCocina() {
             }).`
       });
 
-      setReferencia(`LOT-20261205-${Math.floor(10 + Math.random() * 89)}`);
+      setReferencia(`LOT-${hoyCompacto()}-${Math.floor(10 + Math.random() * 89)}`);
       cargarLotes();
     } catch {
       setNotice({

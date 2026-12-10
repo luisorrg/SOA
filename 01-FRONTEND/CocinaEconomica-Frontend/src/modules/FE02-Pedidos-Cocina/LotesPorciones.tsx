@@ -1,6 +1,12 @@
 import { authFetch } from '../../services/api';
 import { getSessionUser } from '../../services/auth.service';
-import { hoyCompacto, listarPlatillosConReceta, type PlatilloConReceta } from '../../services/cocina.service';
+import {
+  hoyCompacto,
+  listarPlatillosConReceta,
+  normalizarCalculo,
+  normalizarPreparacion,
+  type PlatilloConReceta
+} from '../../services/cocina.service';
 import { useEffect, useState } from 'react';
 import {
   Layers,
@@ -71,7 +77,7 @@ export default function LotesPorciones() {
       const res = await authFetch(PM06_URL);
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data)) setLotes(data);
+      if (Array.isArray(data)) setLotes(data.map(normalizarPreparacion));
     } catch {
       // Sin conexión activa
     }
@@ -98,7 +104,7 @@ export default function LotesPorciones() {
         );
         return;
       }
-      setCalculo(data);
+      setCalculo(normalizarCalculo(data));
     } catch {
       setErrorCalculo(
         'No se pudo obtener el cálculo de ingredientes. Verifica la conexión.'
@@ -172,7 +178,7 @@ export default function LotesPorciones() {
         type: 'ok',
         text: `Lote ${refLimpia} (${porciones} porciones) registrado correctamente.`
       });
-      setReferencia(`LOTE-20261205-${Math.floor(10 + Math.random() * 89)}`);
+      setReferencia(`LOTE-${hoyCompacto()}-${Math.floor(10 + Math.random() * 89)}`);
       cargarLotes();
     } catch {
       setNotice({
