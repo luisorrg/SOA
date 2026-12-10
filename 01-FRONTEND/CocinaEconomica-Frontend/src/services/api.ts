@@ -51,7 +51,9 @@ export async function apiRequest<T>(
       clearAccessToken();
       window.dispatchEvent(new CustomEvent('soa:unauthorized'));
     }
-    const message = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
+    // NestJS responde con `message`; la API de ventas (IV-04/05/07) con `mensaje`.
+    const detalle = data?.message ?? data?.mensaje;
+    const message = Array.isArray(detalle) ? detalle.join(', ') : detalle;
     throw new Error(message || data?.error || `Error HTTP ${response.status}`);
   }
   return data as T;
@@ -72,4 +74,24 @@ export async function authFetch(input: RequestInfo | URL, options: RequestInit =
     window.dispatchEvent(new CustomEvent('soa:unauthorized'));
   }
   return response;
+}
+
+/** Descarga un archivo protegido (PDF, XML…) con la sesión actual y lo guarda en el equipo. */
+export async function downloadFile(baseUrl: string, endpoint: string, fileName: string): Promise<void> {
+  const response = await authFetch(`${baseUrl.replace(/\/$/, '')}${endpoint}`);
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const detalle = data?.message ?? data?.mensaje;
+    throw new Error((Array.isArray(detalle) ? detalle.join(', ') : detalle) || `No se pudo descargar (HTTP ${response.status}).`);
+  }
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

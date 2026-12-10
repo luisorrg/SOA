@@ -1,9 +1,18 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiHeader, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiOkResponse, ApiOperation, ApiParam, ApiProduces, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ActorId, Roles } from '../shared/auth';
 import { IdParams } from '../shared/params';
 import { DocumentoDetallado, FiltroDocumentos, ListaDocumentos, NuevaFactura, NuevoComprobante } from './facturacion.dto';
-import { FacturacionService } from './facturacion.service';
+import { ArchivoGenerado, FacturacionService } from './facturacion.service';
+
+// Envía el archivo generado como descarga.
+function descargar(res: Response, archivo: ArchivoGenerado): void {
+  res.setHeader('Content-Type', archivo.tipo);
+  res.setHeader('Content-Disposition', `attachment; filename="${archivo.nombre}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(archivo.contenido);
+}
 
 // Expone las operaciones de consulta y emisión de documentos internos.
 @Controller()
@@ -44,7 +53,29 @@ export class FacturacionController {
 
   @ApiOkResponse({ type: DocumentoDetallado })
   emitirFactura(@Body() solicitud: NuevaFactura, @ActorId() usuarioId: number): Promise<DocumentoDetallado> {
-    return this.facturacion.emitirFactura(solicitud.ventaId, usuarioId);
+    return this.facturacion.emitirFactura(solicitud.ventaId, usuarioId, {
+      clienteId: solicitud.clienteId,
+      usoCfdi: solicitud.usoCfdi,
+    });
+  }
+
+  @Get('facturas/:id/pdf')
+  @ApiOperation({ summary: 'Descargar la representación impresa (PDF) de una factura' })
+  @ApiParam({ name: 'id', type: Number, example: 1 })
+  @ApiProduces('application/pdf')
+  async facturaPdf(@Param() recurso: IdParams, @Res() res: Response): Promise<void> {
+    descargar(res, await this.facturacion.facturaPdf(recurso.id));
+  }
+
+  @Get('facturas/:id/xml')
+  @ApiOperation({
+    summary: 'Descargar el XML de una factura',
+    description: 'Estructura del CFDI 4.0 sin sello ni timbre: documento de prueba sin validez fiscal.',
+  })
+  @ApiParam({ name: 'id', type: Number, example: 1 })
+  @ApiProduces('application/xml')
+  async facturaXml(@Param() recurso: IdParams, @Res() res: Response): Promise<void> {
+    descargar(res, await this.facturacion.facturaXml(recurso.id));
   }
 
   // Consulta los tickets, recibos y notas internas registrados.
@@ -65,6 +96,14 @@ export class FacturacionController {
   @ApiOkResponse({ type: DocumentoDetallado })
   comprobante(@Param() recurso: IdParams): Promise<DocumentoDetallado> {
     return this.facturacion.detalle('comprobantes', recurso.id);
+  }
+
+  @Get('comprobantes/:id/pdf')
+  @ApiOperation({ summary: 'Descargar un ticket, recibo o nota en PDF (formato de 80 mm)' })
+  @ApiParam({ name: 'id', type: Number, example: 1 })
+  @ApiProduces('application/pdf')
+  async comprobantePdf(@Param() recurso: IdParams, @Res() res: Response): Promise<void> {
+    descargar(res, await this.facturacion.comprobantePdf(recurso.id));
   }
 
   // Utiliza una clave de idempotencia para evitar comprobantes duplicados.

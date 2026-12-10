@@ -11,19 +11,30 @@ import {
   CheckCircle2,
   Clock,
   CircleDollarSign,
-  Download
+  Download,
+  FileCode2,
+  UserPlus
 } from 'lucide-react';
 
 import './facturacion.css';
+import '../clientes/clientes.css';
+import ClienteFormModal from '../clientes/ClienteFormModal';
 import {
   API_IV04,
   aNumero,
+  descargarComprobantePdf,
+  descargarFacturaPdf,
+  descargarFacturaXml,
   emitirComprobante,
   emitirFactura,
+  listarClientes,
   listarComprobantes,
   listarFacturas,
   listarVentas,
+  obtenerCatalogosFiscales,
   obtenerFactura,
+  type CatalogosFiscales,
+  type ClienteApi,
   type DocumentoApi
 } from '../../../services/ventas.service';
 
@@ -34,6 +45,7 @@ type Section = 'FACTURAS' | 'COMPROBANTES';
 type Sale = {
   id: number;
   folio: string;
+  clienteId: number | null;
   cliente: string;
   total: number;
   estado: string;
@@ -68,10 +80,8 @@ type Receipt = {
   fecha: string;
 };
 
-// Datos reales: IV-05 (facturas y comprobantes internos) en la API agrupada, puerto 3010.
-// Son documentos de uso interno: no son CFDI ni se timbran ante el SAT.
-const INTERNO = 'Uso interno';
-
+// Datos reales: IV-05 (facturas y comprobantes) en la API agrupada, puerto 3010.
+// Las descargas (PDF y XML con estructura CFDI 4.0) son documentos de prueba: no se timbran ante el SAT.
 function aFactura(doc: DocumentoApi): Invoice {
   const total = aNumero(doc.totalVenta ?? doc.monto);
   return {
@@ -79,11 +89,11 @@ function aFactura(doc: DocumentoApi): Invoice {
     folio: String(doc.folio),
     ventaId: Number(doc.ventaId),
     ventaFolio: String(doc.ventaFolio ?? `Venta #${doc.ventaId}`),
-    cliente: 'Público en general',
-    rfcReceptor: INTERNO,
-    razonSocial: INTERNO,
-    regimenFiscal: INTERNO,
-    usoCfdi: INTERNO,
+    cliente: String(doc.cliente ?? doc.razonSocial ?? 'Público en general'),
+    rfcReceptor: String(doc.rfcReceptor ?? 'XAXX010101000'),
+    razonSocial: String(doc.razonSocial ?? 'PUBLICO EN GENERAL'),
+    regimenFiscal: String(doc.regimenFiscal ?? '—'),
+    usoCfdi: String(doc.usoCfdi ?? '—'),
     subtotal: aNumero(doc.subtotal ?? doc.monto),
     impuestos: aNumero(doc.impuestos),
     total,
@@ -98,7 +108,7 @@ function aComprobante(doc: DocumentoApi): Receipt {
     folio: String(doc.folio),
     ventaId: Number(doc.ventaId),
     ventaFolio: String(doc.ventaFolio ?? `Venta #${doc.ventaId}`),
-    cliente: 'Público en general',
+    cliente: String(doc.cliente ?? 'Público en general'),
     tipo: String(doc.tipo ?? 'TICKET') as ReceiptType,
     monto: aNumero(doc.monto),
     estado: String(doc.estado ?? ''),
@@ -140,10 +150,13 @@ export default function Facturacion() {
   const [error, setError] = useState('');
 
   const [saleId, setSaleId] = useState('');
-  const [rfc, setRfc] = useState('');
-  const [businessName, setBusinessName] = useState('');
-  const [regimen, setRegimen] = useState('605');
+  const [receiver, setReceiver] = useState<'PUBLICO' | 'CLIENTE'>('PUBLICO');
+  const [clientId, setClientId] = useState('');
   const [cfdiUse, setCfdiUse] = useState('G03');
+  const [clients, setClients] = useState<ClienteApi[]>([]);
+  const [catalogs, setCatalogs] = useState<CatalogosFiscales | null>(null);
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [downloading, setDownloading] = useState('');
 
   const [receiptSaleId, setReceiptSaleId] = useState('');
   const [receiptType, setReceiptType] = useState<ReceiptType>('TICKET');
@@ -156,11 +169,14 @@ export default function Facturacion() {
         listarFacturas(),
         listarComprobantes()
       ]);
+      // Los clientes son opcionales: si fallan, se puede facturar a público en general.
+      listarClientes().then(setClients).catch(() => setClients([]));
       setSales(
         ventas.map(v => ({
           id: Number(v.id),
           folio: v.folio,
-          cliente: 'Público en general',
+          clienteId: v.clienteId ?? null,
+          cliente: v.cliente ?? 'Público en general',
           total: aNumero(v.total),
           estado: v.estado
         }))
@@ -176,7 +192,25 @@ export default function Facturacion() {
 
   useEffect(() => {
     void loadData();
+    obtenerCatalogosFiscales().then(setCatalogs).catch(() => setCatalogs(null));
   }, [loadData]);
+
+  async function download(key: string, action: () => Promise<void>) {
+    setDownloading(key);
+    setError('');
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo descargar el archivo.');
+    } finally {
+      setDownloading('');
+    }
+  }
+
+  const billableClients = clients.filter(client => client.activo && client.datosFiscalesCompletos);
+  const selectedClient = clients.find(client => client.id === Number(clientId));
+  const clientPersona = selectedClient?.rfc?.length === 12 ? 'M' : 'F';
+  const cfdiUses = (catalogs?.usosCfdi ?? []).filter(use => use.personas.includes(clientPersona));
 
   async function openInvoice(invoice: Invoice) {
     setSelectedInvoice(invoice);
@@ -250,11 +284,27 @@ export default function Facturacion() {
   function openInvoiceModal() {
     setError('');
     setSaleId('');
-    setRfc('');
-    setBusinessName('');
-    setRegimen('605');
+    setReceiver('PUBLICO');
+    setClientId('');
     setCfdiUse('G03');
     setShowInvoiceModal(true);
+  }
+
+  // Al elegir la venta se propone su cliente como receptor (si tiene datos fiscales).
+  function chooseSale(value: string) {
+    setSaleId(value);
+    const sale = sales.find(item => item.id === Number(value));
+    const client = clients.find(item => item.id === sale?.clienteId);
+    if (client?.activo && client.datosFiscalesCompletos) {
+      chooseClient(String(client.id));
+      setReceiver('CLIENTE');
+    }
+  }
+
+  function chooseClient(value: string) {
+    setClientId(value);
+    const client = clients.find(item => item.id === Number(value));
+    setCfdiUse(client?.usoCfdi ?? 'G03');
   }
 
   async function createInvoice() {
@@ -272,11 +322,19 @@ export default function Facturacion() {
       return;
     }
 
+    if (receiver === 'CLIENTE' && !selectedClient) {
+      setError('Selecciona el cliente que recibirá la factura.');
+      return;
+    }
+
     setSaving(true);
     try {
-      const factura = await emitirFactura(sale.id);
+      const factura = await emitirFactura(
+        sale.id,
+        receiver === 'CLIENTE' ? { clienteId: selectedClient?.id, usoCfdi: cfdiUse } : {}
+      );
       setShowInvoiceModal(false);
-      setNotice(`Factura interna ${factura.folio} generada.`);
+      setNotice(`Factura ${factura.folio} generada a ${receiver === 'CLIENTE' ? selectedClient?.razonSocial : 'público en general'}. Ya puedes descargar su PDF y XML.`);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo generar la factura.');
@@ -318,36 +376,6 @@ export default function Facturacion() {
     } finally {
       setSaving(false);
     }
-  }
-
-  function exportInvoiceInfo(invoice: Invoice) {
-    const content = [
-      'FACTURA INTERNA - COCINA ECONÓMICA',
-      `Folio: ${invoice.folio}`,
-      `Venta: ${invoice.ventaFolio}`,
-      `Cliente: ${invoice.cliente}`,
-      `Subtotal: ${money(invoice.subtotal)}`,
-      `Impuestos: ${money(invoice.impuestos)}`,
-      `Total: ${money(invoice.total)}`,
-      `Estado: ${invoice.estado}`,
-      `Fecha: ${dateLabel(invoice.fecha)}`,
-      '',
-      'Documento de uso interno generado por IV-05.',
-      'No es un CFDI timbrado por el SAT.'
-    ].join('\n');
-
-    const blob = new Blob([content], {
-      type: 'text/plain;charset=utf-8'
-    });
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = `${invoice.folio}.txt`;
-    link.click();
-
-    URL.revokeObjectURL(url);
   }
 
   return (
@@ -392,6 +420,10 @@ export default function Facturacion() {
             <X size={15} />
           </button>
         </div>
+      )}
+
+      {error && !showInvoiceModal && !showReceiptModal && !selectedInvoice && !selectedReceipt && (
+        <div className="fe04-billing-error">{error}</div>
       )}
 
       {/* INDICADORES */}
@@ -585,13 +617,31 @@ export default function Facturacion() {
                     </td>
 
                     <td>
-                      <button
-                        className="fe04-billing-icon-btn"
-                        title="Ver detalle"
-                        onClick={() => void openInvoice(invoice)}
-                      >
-                        <Eye size={17} />
-                      </button>
+                      <div className="fe04-billing-row-actions">
+                        <button
+                          className="fe04-billing-icon-btn"
+                          title="Ver detalle"
+                          onClick={() => void openInvoice(invoice)}
+                        >
+                          <Eye size={17} />
+                        </button>
+                        <button
+                          className="fe04-billing-icon-btn"
+                          title="Descargar PDF"
+                          disabled={downloading === `fpdf-${invoice.id}`}
+                          onClick={() => void download(`fpdf-${invoice.id}`, () => descargarFacturaPdf(invoice.id, invoice.folio))}
+                        >
+                          <Download size={16} />
+                        </button>
+                        <button
+                          className="fe04-billing-icon-btn"
+                          title="Descargar XML"
+                          disabled={downloading === `fxml-${invoice.id}`}
+                          onClick={() => void download(`fxml-${invoice.id}`, () => descargarFacturaXml(invoice.id, invoice.folio))}
+                        >
+                          <FileCode2 size={16} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -660,13 +710,23 @@ export default function Facturacion() {
                     </td>
 
                     <td>
-                      <button
-                        className="fe04-billing-icon-btn"
-                        title="Ver detalle"
-                        onClick={() => setSelectedReceipt(receipt)}
-                      >
-                        <Eye size={17} />
-                      </button>
+                      <div className="fe04-billing-row-actions">
+                        <button
+                          className="fe04-billing-icon-btn"
+                          title="Ver detalle"
+                          onClick={() => setSelectedReceipt(receipt)}
+                        >
+                          <Eye size={17} />
+                        </button>
+                        <button
+                          className="fe04-billing-icon-btn"
+                          title="Descargar PDF"
+                          disabled={downloading === `cpdf-${receipt.id}`}
+                          onClick={() => void download(`cpdf-${receipt.id}`, () => descargarComprobantePdf(receipt.id, receipt.folio))}
+                        >
+                          <Download size={16} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -712,8 +772,7 @@ export default function Facturacion() {
             </div>
 
             <p className="fe04-billing-modal-copy">
-              Selecciona una venta pagada y captura los datos fiscales
-              del receptor.
+              Selecciona una venta pagada y a quién se le factura.
             </p>
 
             <label className="fe04-billing-field">
@@ -721,7 +780,7 @@ export default function Facturacion() {
 
               <select
                 value={saleId}
-                onChange={event => setSaleId(event.target.value)}
+                onChange={event => chooseSale(event.target.value)}
               >
                 <option value="">Selecciona una venta</option>
                 {availableSalesForInvoice.map(sale => (
@@ -745,10 +804,71 @@ export default function Facturacion() {
               </div>
             )}
 
-            <p className="fe04-billing-demo-note">
-              La factura interna toma las partidas y el total de la venta pagada.
-              No se capturan datos fiscales porque no se timbra un CFDI.
-            </p>
+            <div className="fe04-billing-field">
+              Receptor de la factura
+            </div>
+            <div className="fe04-billing-receiver">
+              <button
+                type="button"
+                className={receiver === 'PUBLICO' ? 'active' : ''}
+                onClick={() => setReceiver('PUBLICO')}
+              >
+                Público en general
+                <small>RFC XAXX010101000 · uso S01</small>
+              </button>
+              <button
+                type="button"
+                className={receiver === 'CLIENTE' ? 'active' : ''}
+                onClick={() => setReceiver('CLIENTE')}
+              >
+                Cliente registrado
+                <small>{billableClients.length} con datos fiscales</small>
+              </button>
+            </div>
+
+            {receiver === 'CLIENTE' && (
+              <>
+                <label className="fe04-billing-field">
+                  Cliente
+                  <select value={clientId} onChange={event => chooseClient(event.target.value)}>
+                    <option value="">Selecciona un cliente</option>
+                    {billableClients.map(client => (
+                      <option key={client.id} value={client.id}>
+                        {client.nombre} · {client.rfc}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button type="button" className="fe04-billing-link" onClick={() => setShowClientForm(true)}>
+                  <UserPlus size={13} /> Registrar un cliente nuevo
+                </button>
+
+                {selectedClient && (
+                  <>
+                    <div className="fe04-billing-sale-summary">
+                      <div>
+                        <small>Razón social</small>
+                        <strong>{selectedClient.razonSocial}</strong>
+                      </div>
+                      <div>
+                        <small>RFC · C.P.</small>
+                        <strong>{selectedClient.rfc} · {selectedClient.codigoPostal}</strong>
+                      </div>
+                    </div>
+
+                    <label className="fe04-billing-field">
+                      Uso del CFDI
+                      <select value={cfdiUse} onChange={event => setCfdiUse(event.target.value)}>
+                        {cfdiUses.map(use => (
+                          <option key={use.clave} value={use.clave}>{use.clave} · {use.descripcion}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </>
+            )}
 
             {error && (
               <div className="fe04-billing-error">{error}</div>
@@ -768,13 +888,13 @@ export default function Facturacion() {
                 disabled={saving}
               >
                 <CheckCircle2 size={16} />
-                {saving ? 'Generando…' : 'Generar factura interna'}
+                {saving ? 'Generando…' : 'Generar factura'}
               </button>
             </div>
 
             <p className="fe04-billing-demo-note">
-              Se registra en IV-05. No genera un CFDI timbrado
-              ni envía información al SAT.
+              Genera el PDF y el XML con la estructura del CFDI 4.0. Es un documento de prueba:
+              no se timbra ni se envía al SAT.
             </p>
           </section>
         </div>
@@ -922,6 +1042,18 @@ export default function Facturacion() {
                 <small>Estado</small>
                 <strong>{selectedInvoice.estado}</strong>
               </div>
+              <div>
+                <small>Receptor</small>
+                <strong>{selectedInvoice.razonSocial}</strong>
+              </div>
+              <div>
+                <small>RFC</small>
+                <strong>{selectedInvoice.rfcReceptor}</strong>
+              </div>
+              <div>
+                <small>Régimen · Uso CFDI</small>
+                <strong>{selectedInvoice.regimenFiscal} · {selectedInvoice.usoCfdi}</strong>
+              </div>
             </div>
 
             <div className="fe04-billing-total-lines">
@@ -939,16 +1071,29 @@ export default function Facturacion() {
               </div>
             </div>
 
-            <button
-              className="fe04-billing-download"
-              onClick={() => exportInvoiceInfo(selectedInvoice)}
-            >
-              <Download size={16} />
-              Descargar resumen (.txt)
-            </button>
+            <div className="fe04-billing-downloads">
+              <button
+                className="fe04-billing-download"
+                disabled={downloading === `fpdf-${selectedInvoice.id}`}
+                onClick={() => void download(`fpdf-${selectedInvoice.id}`, () => descargarFacturaPdf(selectedInvoice.id, selectedInvoice.folio))}
+              >
+                <Download size={16} />
+                Descargar PDF
+              </button>
+              <button
+                className="fe04-billing-download"
+                disabled={downloading === `fxml-${selectedInvoice.id}`}
+                onClick={() => void download(`fxml-${selectedInvoice.id}`, () => descargarFacturaXml(selectedInvoice.id, selectedInvoice.folio))}
+              >
+                <FileCode2 size={16} />
+                Descargar XML
+              </button>
+            </div>
+
+            {error && <div className="fe04-billing-error">{error}</div>}
 
             <p className="fe04-billing-demo-note">
-              Este registro no es un CFDI timbrado. Para emitir facturas
+              Documento de prueba sin timbre ni sello digital. Para emitir facturas
               fiscales reales se requiere integrar un PAC autorizado.
             </p>
           </section>
@@ -1009,12 +1154,42 @@ export default function Facturacion() {
               <strong>{money(selectedReceipt.monto)}</strong>
             </div>
 
+            <div className="fe04-billing-downloads single">
+              <button
+                className="fe04-billing-download"
+                disabled={downloading === `cpdf-${selectedReceipt.id}`}
+                onClick={() => void download(`cpdf-${selectedReceipt.id}`, () => descargarComprobantePdf(selectedReceipt.id, selectedReceipt.folio))}
+              >
+                <Download size={16} />
+                Descargar PDF ({selectedReceipt.tipo.toLowerCase()})
+              </button>
+            </div>
+
+            {error && <div className="fe04-billing-error">{error}</div>}
+
             <p className="fe04-billing-demo-note">
               Documento interno de IV-05. No representa un documento fiscal
               timbrado.
             </p>
           </section>
         </div>
+      )}
+
+      {showClientForm && (
+        <ClienteFormModal
+          catalogos={catalogs}
+          onClose={() => setShowClientForm(false)}
+          onSaved={client => {
+            setShowClientForm(false);
+            setClients(current => [...current, client]);
+            if (client.datosFiscalesCompletos) {
+              chooseClient(String(client.id));
+              setCfdiUse(client.usoCfdi ?? 'G03');
+            } else {
+              setError(`"${client.nombre}" se registró sin datos fiscales completos; complétalos en Clientes para poder facturarle.`);
+            }
+          }}
+        />
       )}
 
     </div>

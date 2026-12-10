@@ -28,6 +28,7 @@ import Proveedores from './modules/FE03-Inventario-Compras/proveedores/Proveedor
 import Ventas from './modules/FE04-Ventas-Reportes/ventas/Ventas';
 import Pagos from './modules/FE04-Ventas-Reportes/pagos/Pagos';
 import Facturacion from './modules/FE04-Ventas-Reportes/facturacion/Facturacion';
+import Clientes from './modules/FE04-Ventas-Reportes/clientes/Clientes';
 import Reportes from './modules/FE04-Ventas-Reportes/reportes/Reportes';
 
 function App() {
@@ -90,10 +91,10 @@ function App() {
       case 'proveedores': return <Proveedores />;
       case 'ventas': return <Ventas />;
       case 'pagos': return <Pagos />;
+      case 'clientes': return <Clientes />;
       case 'facturacion': return <Facturacion />;
       case 'reportes': return <Reportes />;
-      case 'configuracion':
-        return <ModulePlaceholder title="Configuración" description="Configuración general del sistema." />;
+      
       default: return <Dashboard />;
     }
   };

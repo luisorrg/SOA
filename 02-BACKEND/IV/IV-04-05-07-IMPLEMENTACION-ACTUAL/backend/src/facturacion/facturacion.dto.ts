@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min, ValidateIf } from 'class-validator';
+import { USOS_CFDI } from '../clientes/catalogos-fiscales';
 import { Pagination } from '../shared/params';
 
 // Identificación y tipos de documentos internos permitidos.
@@ -8,8 +9,8 @@ export const leyendaInterna = 'Comprobante interno sin validez fiscal';
 export const tiposComprobante = ['TICKET', 'RECIBO', 'NOTA'] as const;
 export type TipoComprobante = (typeof tiposComprobante)[number];
 
-// Datos requeridos para emitir una factura interna.
-export class NuevaFactura {
+// Venta a la que se emite el documento.
+export class DocumentoDeVenta {
   @ApiProperty({ minimum: 1, example: 2 })
   @IsInt()
   @Min(1)
@@ -17,8 +18,27 @@ export class NuevaFactura {
   ventaId!: number;
 }
 
+// Datos requeridos para emitir una factura. Sin cliente se factura a público en general.
+export class NuevaFactura extends DocumentoDeVenta {
+  @ApiPropertyOptional({
+    minimum: 1,
+    example: 1,
+    description: 'Cliente receptor con datos fiscales completos. Si se omite se usa el cliente de la venta o, si no tiene, público en general.',
+  })
+  @ValidateIf((_obj, valor: unknown) => valor !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(4294967295)
+  clienteId?: number;
+
+  @ApiPropertyOptional({ enum: USOS_CFDI.map((uso) => uso.clave), example: 'G03', description: 'Por omisión, el uso habitual del cliente.' })
+  @ValidateIf((_obj, valor: unknown) => valor !== undefined)
+  @IsIn(USOS_CFDI.map((uso) => uso.clave), { message: 'El uso del CFDI no está en el catálogo del SAT.' })
+  usoCfdi?: string;
+}
+
 // Solicitud de un comprobante asociado a una venta o a un pago aplicado.
-export class NuevoComprobante extends NuevaFactura {
+export class NuevoComprobante extends DocumentoDeVenta {
   @ApiProperty({ enum: tiposComprobante, example: 'RECIBO' })
   @IsIn(tiposComprobante)
   tipo!: TipoComprobante;
@@ -74,6 +94,23 @@ export class Documento {
   monto!: string;
   @ApiProperty({ example: leyendaInterna })
   leyenda!: string;
+
+  @ApiProperty({ example: 'Carlos Hernández', description: 'Receptor de la factura o cliente de la venta.' })
+  cliente!: string;
+  @ApiProperty({ type: Number, nullable: true, example: 1 })
+  clienteId!: number | null;
+
+  // Solo en facturas.
+  @ApiPropertyOptional({ example: 'HEMC900101ABC' })
+  rfcReceptor?: string;
+  @ApiPropertyOptional({ example: 'CARLOS HERNANDEZ MENDEZ' })
+  razonSocial?: string;
+  @ApiPropertyOptional({ type: String, nullable: true, example: '612' })
+  regimenFiscal?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'G03' })
+  usoCfdi?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'UUID del timbrado; null mientras no se timbre.' })
+  uuidFiscal?: string | null;
 }
 
 // Partidas de la venta con sus cantidades, precios e importes.

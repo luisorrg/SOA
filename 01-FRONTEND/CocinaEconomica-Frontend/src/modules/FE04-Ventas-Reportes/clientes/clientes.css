@@ -1,0 +1,194 @@
+/* Clientes: reutiliza los estilos de Facturación (fe04-billing-*) y agrega lo propio. */
+
+.fe04-clients-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fe04-clients-page-error {
+  margin-bottom: 16px;
+}
+
+.fe04-clients-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fe04-clients-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #edf1e9;
+  color: #52664f;
+}
+
+.fe04-clients-row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.fe04-clients-inactive td {
+  opacity: .55;
+}
+
+.fe04-clients-inactive td:last-child {
+  opacity: 1;
+}
+
+/* Formulario */
+
+.fe04-clients-overlay {
+  z-index: 60;
+}
+
+.fe04-clients-modal {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.fe04-clients-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+
+.fe04-clients-wide {
+  grid-column: 1 / -1;
+}
+
+.fe04-clients-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0 12px;
+  padding-top: 12px;
+  border-top: 1px solid #ebe5d9;
+}
+
+.fe04-clients-section span {
+  color: #263b32;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.fe04-clients-section em {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f7f1e4;
+  color: #9a7a3d;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.fe04-clients-section em.ok {
+  background: #e7f0e2;
+  color: #4d7a43;
+}
+
+.fe04-clients-hint {
+  display: block;
+  margin-top: 5px;
+  color: #8f958a;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fe04-clients-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.fe04-clients-inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fe04-clients-inline button {
+  flex: 0 0 auto;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+/* Selector de receptor en la factura */
+
+.fe04-billing-receiver {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.fe04-billing-receiver button {
+  padding: 10px 12px;
+  border: 1px solid #e4e3d9;
+  border-radius: 10px;
+  background: #fbfaf6;
+  color: #52664f;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fe04-billing-receiver button small {
+  display: block;
+  margin-top: 3px;
+  color: #8f958a;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fe04-billing-receiver button.active {
+  border-color: #bd7550;
+  background: #fbf1ea;
+  color: #a96040;
+}
+
+.fe04-billing-link {
+  border: 0;
+  background: transparent;
+  color: #bd7550;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+}
+
+.fe04-billing-downloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fe04-billing-downloads.single {
+  grid-template-columns: 1fr;
+}
+
+.fe04-billing-row-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.fe04-billing-icon-btn small {
+  font-size: 8px;
+  font-weight: 800;
+}
+
+@media (max-width: 720px) {
+  .fe04-clients-form,
+  .fe04-clients-stats,
+  .fe04-billing-receiver,
+  .fe04-billing-downloads {
+    grid-template-columns: 1fr;
+  }
+}

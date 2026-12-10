@@ -26,9 +26,9 @@ export function configureHttp(app: NestExpressApplication, config: Config): void
 
   app.enableCors({
     origin: config.origins,
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Request-Id'],
-    exposedHeaders: ['X-Request-Id', 'Retry-After'],
+    exposedHeaders: ['X-Request-Id', 'Retry-After', 'Content-Disposition'],
   });
 
   // Limita las solicitudes a la API y el tamaño de los cuerpos JSON.

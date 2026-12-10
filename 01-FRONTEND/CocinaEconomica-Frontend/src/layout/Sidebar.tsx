@@ -18,6 +18,7 @@ import {
   Receipt,
   Wallet,
   FileText,
+  Contact,
   ChartNoAxesCombined,
   Settings,
   LogOut,
@@ -74,6 +75,7 @@ const sections = [
     items: [
       { id: 'ventas', label: 'Ventas', icon: Receipt },
       { id: 'pagos', label: 'Pagos', icon: Wallet },
+      { id: 'clientes', label: 'Clientes', icon: Contact },
       { id: 'facturacion', label: 'Facturación', icon: FileText },
       { id: 'reportes', label: 'Reportes de ventas y compras', icon: ChartNoAxesCombined }
     ]
@@ -177,13 +179,7 @@ export default function Sidebar({
       </div>
 
       <div className="app-sidebar-footer">
-        <button
-          className={`app-nav-item ${activePage === 'configuracion' ? 'active' : ''}`}
-          onClick={() => onNavigate('configuracion')}
-        >
-          <Settings size={19} />
-          <span>Configuración</span>
-        </button>
+        
 
         <button className="app-nav-item logout" onClick={onLogout}>
           <LogOut size={19} />

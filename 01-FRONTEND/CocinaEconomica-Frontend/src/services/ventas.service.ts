@@ -1,4 +1,4 @@
-import { apiRequest } from './api';
+import { apiRequest, downloadFile } from './api';
 
 // IV-04 (ventas y pagos), IV-05 (facturación interna) e IV-07 (reporte de compras)
 // viven en la misma API agrupada (puerto 3010). Autentica con el token de PM-07.
@@ -14,6 +14,9 @@ export interface VentaApi {
   folio: string;
   pedidoId: number;
   estado: EstadoVenta;
+  clienteId: number | null;
+  /** null = público en general. */
+  cliente: string | null;
   subtotal: string;
   descuento: string;
   impuestos: string;
@@ -79,10 +82,10 @@ export const listarVentas = () => listarTodo<VentaApi>('/api/ventas');
 
 export const obtenerVenta = (id: number) => apiRequest<DetalleVentaApi>(API_IV04, `/api/ventas/${id}`);
 
-export const crearVenta = (pedidoId: number) =>
+export const crearVenta = (pedidoId: number, clienteId?: number) =>
   apiRequest<DetalleVentaApi>(API_IV04, '/api/ventas', {
     method: 'POST',
-    body: JSON.stringify({ pedidoId }),
+    body: JSON.stringify({ pedidoId, ...(clienteId ? { clienteId } : {}) }),
   });
 
 export const listarPagos = (ventaId: number) =>
@@ -114,6 +117,13 @@ export interface DocumentoApi {
   ventaId: number;
   tipo?: string;
   estado?: string;
+  cliente?: string;
+  clienteId?: number | null;
+  rfcReceptor?: string;
+  razonSocial?: string;
+  regimenFiscal?: string | null;
+  usoCfdi?: string | null;
+  uuidFiscal?: string | null;
   [campo: string]: unknown;
 }
 
@@ -122,11 +132,61 @@ export const listarComprobantes = () => listarTodo<DocumentoApi>('/api/comproban
 export const obtenerFactura = (id: number) => apiRequest<DocumentoApi>(API_IV04, `/api/facturas/${id}`);
 export const obtenerComprobante = (id: number) => apiRequest<DocumentoApi>(API_IV04, `/api/comprobantes/${id}`);
 
-export const emitirFactura = (ventaId: number) =>
+/** Sin cliente se factura a público en general (RFC XAXX010101000, uso S01). */
+export const emitirFactura = (ventaId: number, receptor: { clienteId?: number; usoCfdi?: string } = {}) =>
   apiRequest<DocumentoApi>(API_IV04, '/api/facturas', {
     method: 'POST',
-    body: JSON.stringify({ ventaId }),
+    body: JSON.stringify({
+      ventaId,
+      ...(receptor.clienteId ? { clienteId: receptor.clienteId } : {}),
+      ...(receptor.usoCfdi ? { usoCfdi: receptor.usoCfdi } : {}),
+    }),
   });
+
+// Descargas generadas por las plantillas de IV-05.
+export const descargarFacturaPdf = (id: number, folio: string) => downloadFile(API_IV04, `/api/facturas/${id}/pdf`, `${folio}.pdf`);
+export const descargarFacturaXml = (id: number, folio: string) => downloadFile(API_IV04, `/api/facturas/${id}/xml`, `${folio}.xml`);
+export const descargarComprobantePdf = (id: number, folio: string) => downloadFile(API_IV04, `/api/comprobantes/${id}/pdf`, `${folio}.pdf`);
+
+// ---- Clientes (datos fiscales para facturar) ----
+export interface ClaveCatalogo {
+  clave: string;
+  descripcion: string;
+  personas: Array<'F' | 'M'>;
+}
+
+export interface CatalogosFiscales {
+  regimenesFiscales: ClaveCatalogo[];
+  usosCfdi: ClaveCatalogo[];
+}
+
+export interface ClienteApi {
+  id: number;
+  nombre: string;
+  rfc: string | null;
+  razonSocial: string | null;
+  regimenFiscal: string | null;
+  codigoPostal: string | null;
+  usoCfdi: string | null;
+  correo: string | null;
+  telefono: string | null;
+  activo: boolean;
+  datosFiscalesCompletos: boolean;
+  ventas: number;
+  creadoEn: string;
+}
+
+export type DatosCliente = Partial<Pick<ClienteApi,
+  'nombre' | 'rfc' | 'razonSocial' | 'regimenFiscal' | 'codigoPostal' | 'usoCfdi' | 'correo' | 'telefono' | 'activo'>>;
+
+export const listarClientes = () => listarTodo<ClienteApi>('/api/clientes');
+export const obtenerCatalogosFiscales = () => apiRequest<CatalogosFiscales>(API_IV04, '/api/catalogos/fiscales');
+
+export const crearCliente = (datos: DatosCliente) =>
+  apiRequest<ClienteApi>(API_IV04, '/api/clientes', { method: 'POST', body: JSON.stringify(datos) });
+
+export const actualizarCliente = (id: number, datos: DatosCliente) =>
+  apiRequest<ClienteApi>(API_IV04, `/api/clientes/${id}`, { method: 'PATCH', body: JSON.stringify(datos) });
 
 export const emitirComprobante = (ventaId: number, tipo: TipoComprobante, pagoId?: number) =>
   apiRequest<DocumentoApi>(API_IV04, '/api/comprobantes', {

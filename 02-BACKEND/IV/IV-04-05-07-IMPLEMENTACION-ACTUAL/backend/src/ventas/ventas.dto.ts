@@ -19,6 +19,18 @@ export class CrearVentaDto {
   @Min(1)
   @Max(maxId)
   pedidoId!: number;
+
+  @ApiPropertyOptional({
+    example: 1,
+    minimum: 1,
+    maximum: maxId,
+    description: 'Cliente registrado (opcional). Sin cliente la venta es a público en general.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(maxId)
+  clienteId?: number;
 }
 
 export class ListaVentasDto extends Pagination {
@@ -69,6 +81,10 @@ export class ResumenVenta {
   pedidoId!: number;
   @ApiProperty({ enum: estadosVenta, example: 'PARCIAL' })
   estado!: EstadoVenta;
+  @ApiProperty({ type: Number, nullable: true, example: 1 })
+  clienteId!: number | null;
+  @ApiProperty({ type: String, nullable: true, example: 'Carlos Hernández', description: 'null = público en general.' })
+  cliente!: string | null;
 
   @ApiProperty({ example: '110.00' })
   subtotal!: string;

@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 
 import './reportes.css';
+import { descargarXlsx } from '../../../services/excel';
+import { getSessionUser } from '../../../services/auth.service';
+import { libroReporte } from './reporteExcel';
 import {
   API_IV04,
   aNumero,
@@ -123,7 +126,7 @@ export default function Reportes() {
         ventas.map(v => ({
           folio: v.folio,
           fecha: String(v.vendidoEn ?? '').slice(0, 10),
-          cliente: 'Público en general',
+          cliente: v.cliente ?? 'Público en general',
           total: aNumero(v.total),
           pagado: aNumero(v.pagado),
           estado: v.estado
@@ -279,69 +282,18 @@ export default function Reportes() {
     { label: 'Canceladas', value: cancelledPurchases.length, className: 'cancelled' }
   ];
 
+  // Descarga el reporte como libro de Excel (.xlsx) con formato: resumen, ventas, compras y detalle.
   function exportReport() {
-    const rows: string[][] = [
-      ['REPORTE DE VENTAS Y COMPRAS'],
-      ['Periodo', `${startDate} al ${endDate}`],
-      ['Tipo de reporte', reportType],
-      [],
-      ['INDICADORES'],
-      ['Ventas registradas', String(filteredSales.length)],
-      ['Importe vendido', String(totalSales)],
-      ['Total cobrado', String(totalCollected)],
-      ['Saldo pendiente', String(totalPending)],
-      ['Compras vigentes', String(validPurchases.length)],
-      ['Importe de compras', String(totalPurchases)],
-      ['Compras canceladas', String(cancelledPurchases.length)],
-      []
-    ];
-
-    if (reportType !== 'COMPRAS') {
-      rows.push(
-        ['VENTAS', 'FECHA', 'CLIENTE', 'TOTAL', 'COBRADO', 'ESTADO'],
-        ...filteredSales.map(sale => [
-          sale.folio,
-          sale.fecha,
-          sale.cliente,
-          String(sale.total),
-          String(sale.pagado),
-          sale.estado
-        ]),
-        []
-      );
-    }
-
-    if (reportType !== 'VENTAS') {
-      rows.push(
-        ['COMPRAS', 'FECHA', 'PROVEEDOR', 'TOTAL', 'ESTADO'],
-        ...filteredPurchases.map(purchase => [
-          purchase.folio,
-          purchase.fecha,
-          purchase.proveedor,
-          String(purchaseTotal(purchase)),
-          purchase.estado
-        ])
-      );
-    }
-
-    const csv = rows
-      .map(row =>
-        row.map(value => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')
-      )
-      .join('\n');
-
-    const blob = new Blob(['\uFEFF' + csv], {
-      type: 'text/csv;charset=utf-8;'
+    const libro = libroReporte({
+      tipo: reportType,
+      desde: startDate,
+      hasta: endDate,
+      ventas: filteredSales,
+      compras: filteredPurchases,
+      generadoPor: getSessionUser()?.nombre
     });
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = `reporte-${reportType.toLowerCase()}-${startDate}-${endDate}.csv`;
-    link.click();
-
-    URL.revokeObjectURL(url);
+    descargarXlsx(libro, `reporte-${reportType.toLowerCase()}-${startDate}-al-${endDate}.xlsx`);
   }
 
   function setQuickPeriod(period: 'ALL' | 'WEEK') {
@@ -372,7 +324,7 @@ export default function Reportes() {
           onClick={exportReport}
         >
           <Download size={17} />
-          Exportar reporte
+          Exportar a Excel
         </button>
       </div>
 

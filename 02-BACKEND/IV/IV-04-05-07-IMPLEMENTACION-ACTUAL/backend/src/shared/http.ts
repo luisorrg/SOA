@@ -81,6 +81,9 @@ export class ApiErrors implements ExceptionFilter {
       ) {
         status = 503;
         message = 'Base de datos ocupada o no disponible. Reintente la misma operación';
+      } else if (e?.code === 'ER_BAD_FIELD_ERROR') {
+        status = 503;
+        message = 'Faltan columnas fiscales en la base de datos. Ejecute la migración 100_bd03_clientes_datos_fiscales.sql';
       } else if (e?.code === 'ER_DUP_ENTRY') {
         status = 409;
         message = 'Conflicto con un registro existente';

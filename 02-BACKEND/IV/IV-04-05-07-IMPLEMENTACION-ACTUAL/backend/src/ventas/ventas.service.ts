@@ -60,7 +60,7 @@ export class VentasService {
   }
 
   // Genera una venta única a partir de un pedido existente.
-  crear(pedidoId: number, actorId: number): Promise<Escritura<DetalleVenta>> {
+  crear(pedidoId: number, actorId: number, clienteId?: number): Promise<Escritura<DetalleVenta>> {
     return this.db.transaction(async (cn) => {
       const pedido = await repositorio.bloquearPedido(cn, pedidoId);
       const previa = await repositorio.ventaDePedido(cn, pedidoId);
@@ -76,10 +76,22 @@ export class VentasService {
         throw new ConflictException('No se puede cobrar un pedido cancelado.');
       }
 
+      if (clienteId !== undefined) {
+        try {
+          await repositorio.clienteActivo(cn, clienteId);
+        } catch (error) {
+          if (error instanceof repositorio.ReglaClienteInactivo) {
+            throw new ConflictException(error.message);
+          }
+
+          throw error;
+        }
+      }
+
       const partidas = await repositorio.bloquearPartidas(cn, pedidoId);
       const total = validarRegla(() => importePedido(partidas));
       const folio = await nextFolio(cn, 'V');
-      const id = await repositorio.guardarVenta(cn, pedidoId, actorId, folio, total);
+      const id = await repositorio.guardarVenta(cn, pedidoId, actorId, folio, total, clienteId ?? null);
 
       return {
         creado: true,

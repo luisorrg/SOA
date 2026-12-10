@@ -48,7 +48,7 @@ export class VentasController {
     @ActorId() actor: number,
     @Res({ passthrough: true }) res: Response,
   ): Promise<DetalleVenta> {
-    const resultado = await this.ventas.crear(entrada.pedidoId, actor);
+    const resultado = await this.ventas.crear(entrada.pedidoId, actor, entrada.clienteId);
 
     // Devuelve 201 para una nueva venta y 200 cuando ya existe.
     res.status(resultado.creado ? 201 : 200);

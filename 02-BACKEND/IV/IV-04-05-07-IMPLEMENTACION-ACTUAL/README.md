@@ -190,3 +190,34 @@ Consulte los [resultados de validación](docs/validacion.md).
 - [Arquitectura y contratos](docs/arquitectura.md).
 - [Base de datos](database/README.md).
 - [Validaciones](docs/validacion.md).
+## Clientes y documentos descargables
+
+### Clientes (`/api/clientes`)
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| GET | `/api/clientes?buscar=&activo=` | Lista paginada (activos primero) |
+| GET | `/api/clientes/:id` | Detalle |
+| POST | `/api/clientes` | Alta (ADMIN, CAJERO) |
+| PATCH | `/api/clientes/:id` | Edición, activar o desactivar (ADMIN, CAJERO) |
+| GET | `/api/catalogos/fiscales` | Regímenes fiscales y usos del CFDI del SAT |
+
+Para facturarle a un cliente se necesitan RFC, razón social, régimen fiscal y código postal. La API valida el formato del RFC y que el régimen y el uso del CFDI correspondan a persona física (13 caracteres) o moral (12). Una venta puede registrarse con `clienteId` (opcional).
+
+### Facturas y comprobantes
+
+`POST /api/facturas` acepta `clienteId` y `usoCfdi` opcionales. Sin cliente se factura a público en general (`XAXX010101000`, régimen 616, uso S01, con `InformacionGlobal`). Los datos del receptor se copian a la factura al emitirla.
+
+| Ruta | Descarga |
+| --- | --- |
+| `GET /api/facturas/:id/pdf` | Representación impresa (carta) |
+| `GET /api/facturas/:id/xml` | XML con la estructura del CFDI 4.0 |
+| `GET /api/comprobantes/:id/pdf` | Ticket, recibo o nota en rollo de 80 mm |
+
+Las plantillas están en `backend/src/facturacion/plantillas/` y no usan dependencias externas. Son documentos de prueba: no llevan sello digital ni timbre del SAT y se marcan como "sin validez fiscal". Para facturar de verdad se tendría que integrar un PAC.
+
+Los datos del emisor se configuran con las variables `FACTURACION_*` del `.env` (ver `.env.example`).
+
+### Columnas nuevas en la base
+
+La migración `100_bd03_clientes_datos_fiscales.sql` agrega `razon_social`, `regimen_fiscal`, `codigo_postal`, `uso_cfdi` y `actualizado_en` a `clientes`, y `codigo_postal_receptor` a `facturas`. Si la base ya estaba instalada, la API agrega las columnas sola al iniciar (el usuario `cocina_api` tiene permiso ALTER).

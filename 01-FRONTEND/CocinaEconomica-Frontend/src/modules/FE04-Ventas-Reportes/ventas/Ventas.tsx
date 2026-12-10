@@ -17,11 +17,13 @@ import {
   API_IV04,
   aNumero,
   crearVenta,
+  listarClientes,
   listarPedidosCobrables,
   listarVentas,
   obtenerPartidasPedido,
   obtenerVenta,
   type PartidaPedido,
+  type ClienteApi,
   type PedidoCobrable,
   type VentaApi
 } from '../../../services/ventas.service';
@@ -52,7 +54,7 @@ function aVenta(v: VentaApi): Sale {
     folio: v.folio,
     pedido: `Pedido #${v.pedidoId}`,
     pedidoId: Number(v.pedidoId),
-    cliente: 'Público en general',
+    cliente: v.cliente ?? 'Público en general',
     cajero: '—',
     fecha: String(v.vendidoEn ?? '').slice(0, 10),
     subtotal: aNumero(v.subtotal),
@@ -87,7 +89,8 @@ export default function Ventas() {
   const [showNew, setShowNew] = useState(false);
 
   const [newOrder, setNewOrder] = useState('');
-  const [newClient, setNewClient] = useState('Público en general');
+  const [newClient, setNewClient] = useState('');
+  const [clientes, setClientes] = useState<ClienteApi[]>([]);
   const [notice, setNotice] = useState('');
   const [pedidos, setPedidos] = useState<PedidoCobrable[]>([]);
   const [pedidoPartidas, setPedidoPartidas] = useState<PartidaPedido[]>([]);
@@ -95,8 +98,13 @@ export default function Ventas() {
 
   async function openNew() {
     setNewOrder('');
+    setNewClient('');
     setPedidoPartidas([]);
     setShowNew(true);
+    // Los clientes son opcionales: sin ellos la venta queda a público en general.
+    listarClientes()
+      .then(lista => setClientes(lista.filter(c => c.activo)))
+      .catch(() => setClientes([]));
     setLoadingPedidos(true);
     try {
       const conVenta = new Set(sales.map(s => s.pedidoId));
@@ -200,7 +208,7 @@ export default function Ventas() {
     }
     setSaving(true);
     try {
-      const venta = await crearVenta(pedidoId);
+      const venta = await crearVenta(pedidoId, newClient ? Number(newClient) : undefined);
       setShowNew(false);
       setNewOrder('');
       setNotice(
@@ -594,8 +602,16 @@ export default function Ventas() {
                 value={newClient}
                 onChange={e => setNewClient(e.target.value)}
               >
-                <option>Público en general</option>
+                <option value="">Público en general</option>
+                {clientes.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}{c.rfc ? ` · ${c.rfc}` : ''}
+                  </option>
+                ))}
               </select>
+              <small className="fe04-field-hint">
+                Registra clientes nuevos en Ventas y reportes → Clientes.
+              </small>
             </label>
 
             <div className="fe04-modal-actions">

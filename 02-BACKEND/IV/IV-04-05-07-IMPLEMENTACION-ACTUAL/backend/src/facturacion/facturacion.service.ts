@@ -1,14 +1,77 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { PoolConnection } from 'mysql2/promise';
+import { admite, RFC_PUBLICO_GENERAL, USOS_CFDI } from '../clientes/catalogos-fiscales';
 import { Database, nextFolio } from '../shared/database';
-import { Coleccion, DocumentosRepository } from './documentos.repository';
+import { EsquemaFiscal } from '../shared/esquema-fiscal';
+import { ClienteFiscal, Coleccion, DocumentosRepository } from './documentos.repository';
 import { DocumentoDetallado, FiltroDocumentos, ListaDocumentos, NuevoComprobante } from './facturacion.dto';
+import { comprobantePdf } from './plantillas/comprobante.plantilla';
+import { emisorDesdeEntorno, type Emisor, type ReceptorPlantilla } from './plantillas/datos';
+import { facturaPdf, facturaXml } from './plantillas/factura.plantilla';
 
 type VentaParaDocumento = {
   id: number;
   estado: string;
+  clienteId?: number | null;
 };
+
+export type OpcionesReceptor = { clienteId?: number; usoCfdi?: string };
+
+export interface ArchivoGenerado {
+  nombre: string;
+  tipo: string;
+  contenido: Buffer;
+}
+
+// Arma el receptor de la factura a partir del cliente elegido o de público en general.
+export function receptorDeFactura(cliente: ClienteFiscal | null, usoSolicitado: string | undefined, emisor: Emisor): ReceptorPlantilla {
+  if (!cliente) {
+    if (usoSolicitado && usoSolicitado !== 'S01') {
+      throw new BadRequestException('Una factura a público en general solo admite el uso S01 (Sin efectos fiscales).');
+    }
+
+    return {
+      rfc: RFC_PUBLICO_GENERAL,
+      nombre: 'PUBLICO EN GENERAL',
+      regimenFiscal: '616',
+      usoCfdi: 'S01',
+      codigoPostal: emisor.lugarExpedicion,
+    };
+  }
+
+  if (Number(cliente.activo) !== 1) {
+    throw new ConflictException(`El cliente "${cliente.nombre}" está inactivo.`);
+  }
+
+  const faltantes = [
+    !cliente.rfc && 'RFC',
+    !cliente.razonSocial && 'razón social',
+    !cliente.regimenFiscal && 'régimen fiscal',
+    !cliente.codigoPostal && 'código postal',
+  ].filter(Boolean);
+
+  if (faltantes.length) {
+    throw new ConflictException(
+      `Al cliente "${cliente.nombre}" le faltan datos fiscales para facturar: ${faltantes.join(', ')}. Complétalos en Clientes.`,
+    );
+  }
+
+  const rfc = cliente.rfc as string;
+  const usoCfdi = usoSolicitado ?? cliente.usoCfdi ?? 'G03';
+
+  if (rfc !== RFC_PUBLICO_GENERAL && !admite(USOS_CFDI, usoCfdi, rfc)) {
+    throw new BadRequestException(`El uso del CFDI ${usoCfdi} no aplica al RFC ${rfc}.`);
+  }
+
+  return {
+    rfc,
+    nombre: cliente.razonSocial as string,
+    regimenFiscal: cliente.regimenFiscal as string,
+    usoCfdi,
+    codigoPostal: cliente.codigoPostal as string,
+  };
+}
 
 // Valida la clave de idempotencia y genera su huella mediante SHA-256.
 export function huellaComprobante(llave: string | undefined): string {
@@ -21,21 +84,28 @@ export function huellaComprobante(llave: string | undefined): string {
 
 @Injectable()
 export class FacturacionService {
+  private readonly emisor: Emisor = emisorDesdeEntorno();
+
   constructor(
     private readonly db: Database,
     private readonly documentos: DocumentosRepository,
+    @Optional() private readonly esquema?: EsquemaFiscal,
   ) {}
 
-  lista(coleccion: Coleccion, filtro: FiltroDocumentos): Promise<ListaDocumentos> {
+  async lista(coleccion: Coleccion, filtro: FiltroDocumentos): Promise<ListaDocumentos> {
+    await this.esquema?.asegurar();
     return this.db.transaction((cn) => this.documentos.lista(cn, coleccion, filtro));
   }
 
-  detalle(coleccion: Coleccion, id: number): Promise<DocumentoDetallado> {
+  async detalle(coleccion: Coleccion, id: number): Promise<DocumentoDetallado> {
+    await this.esquema?.asegurar();
     return this.db.transaction((cn) => this.documentos.detalle(cn, coleccion, id));
   }
 
-  // Emite una factura interna única por cada venta pagada y conciliada.
-  emitirFactura(ventaId: number, usuarioId: number): Promise<DocumentoDetallado> {
+  // Emite una factura única por cada venta pagada y conciliada, al cliente elegido o a público en general.
+  async emitirFactura(ventaId: number, usuarioId: number, opciones: OpcionesReceptor = {}): Promise<DocumentoDetallado> {
+    await this.esquema?.asegurar();
+
     return this.db.transaction(async (cn) => {
       const venta = await this.documentos.ventaBloqueada(cn, ventaId);
 
@@ -46,11 +116,46 @@ export class FacturacionService {
         return this.documentos.detalle(cn, 'facturas', previa);
       }
 
+      const clienteId = opciones.clienteId ?? venta.clienteId ?? null;
+      const cliente = clienteId ? await this.documentos.clienteFiscal(cn, clienteId) : null;
+      const receptor = receptorDeFactura(cliente, opciones.usoCfdi, this.emisor);
+
       const folio = await nextFolio(cn, 'FAC');
-      const id = await this.documentos.insertarFactura(cn, folio, ventaId, usuarioId);
+      const id = await this.documentos.insertarFactura(cn, folio, ventaId, usuarioId, {
+        ...receptor,
+        clienteId,
+        rfcEmisor: this.emisor.rfc,
+      });
+
+      if (clienteId && !venta.clienteId) {
+        await this.documentos.asignarClienteSiFalta(cn, ventaId, clienteId);
+      }
 
       return this.documentos.detalle(cn, 'facturas', id);
     }, 'FAC');
+  }
+
+  // ---- Descargas: representación impresa (PDF) y XML ----
+
+  async facturaPdf(id: number): Promise<ArchivoGenerado> {
+    await this.esquema?.asegurar();
+    const datos = await this.db.read((cn) => this.documentos.datosFactura(cn, id, this.emisor.lugarExpedicion));
+    return { nombre: `${datos.folio}.pdf`, tipo: 'application/pdf', contenido: facturaPdf(datos, this.emisor) };
+  }
+
+  async facturaXml(id: number): Promise<ArchivoGenerado> {
+    await this.esquema?.asegurar();
+    const datos = await this.db.read((cn) => this.documentos.datosFactura(cn, id, this.emisor.lugarExpedicion));
+    return {
+      nombre: `${datos.folio}.xml`,
+      tipo: 'application/xml; charset=utf-8',
+      contenido: Buffer.from(facturaXml(datos, this.emisor), 'utf8'),
+    };
+  }
+
+  async comprobantePdf(id: number): Promise<ArchivoGenerado> {
+    const datos = await this.db.read((cn) => this.documentos.datosComprobante(cn, id));
+    return { nombre: `${datos.folio}.pdf`, tipo: 'application/pdf', contenido: comprobantePdf(datos, this.emisor) };
   }
 
   // Genera comprobantes por el total de una venta o por un pago aplicado.

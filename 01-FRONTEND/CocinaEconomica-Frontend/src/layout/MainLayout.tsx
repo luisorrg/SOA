@@ -26,9 +26,9 @@ const pageTitles: Record<string, string> = {
   faltantes: 'Avisos de faltantes',
   ventas: 'Ventas',
   pagos: 'Pagos',
+  clientes: 'Clientes',
   facturacion: 'Facturación',
   reportes: 'Reportes',
-  configuracion: 'Configuración',
 };
 
 export default function MainLayout({

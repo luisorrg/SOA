@@ -604,3 +604,11 @@
     padding: 19px;
   }
 }
+
+.fe04-field-hint {
+  display: block;
+  margin-top: 5px;
+  color: #8f958a;
+  font-size: 10px;
+  font-weight: 600;
+}

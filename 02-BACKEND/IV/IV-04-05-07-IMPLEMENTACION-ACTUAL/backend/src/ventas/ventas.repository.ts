@@ -30,6 +30,8 @@ const sumaPagos = `
 
 const columnasVenta = `
   v.id, v.folio, v.pedido_id AS pedidoId, v.estado,
+  v.cliente_id AS clienteId,
+  (SELECT c.nombre FROM clientes c WHERE c.id = v.cliente_id) AS cliente,
   v.subtotal, v.descuento, v.impuestos, v.total,
   CAST(v.vendido_en AS CHAR) AS vendidoEn,
   ${sumaPagos} AS pagado
@@ -144,11 +146,18 @@ export async function bloquearPartidas(cn: PoolConnection, pedidoId: number): Pr
   return partidas;
 }
 
-export async function guardarVenta(cn: PoolConnection, pedidoId: number, actorId: number, folio: string, total: string): Promise<number> {
+export async function guardarVenta(
+  cn: PoolConnection,
+  pedidoId: number,
+  actorId: number,
+  folio: string,
+  total: string,
+  clienteId: number | null = null,
+): Promise<number> {
   const [venta] = await cn.execute<ResultSetHeader>(
-    `INSERT INTO ventas (folio, pedido_id, usuario_id, subtotal, total)
-    VALUES (?, ?, ?, ?, ?)`,
-    [folio, pedidoId, actorId, total, total],
+    `INSERT INTO ventas (folio, pedido_id, cliente_id, usuario_id, subtotal, total)
+    VALUES (?, ?, ?, ?, ?, ?)`,
+    [folio, pedidoId, clienteId, actorId, total, total],
   );
 
   // Conserva los precios y cantidades originales del pedido.
@@ -311,4 +320,21 @@ export async function guardarCancelacion(cn: PoolConnection, id: number, observa
     WHERE id = ?`,
     [observaciones, id],
   );
+}
+export class ReglaClienteInactivo extends Error {}
+
+// Comprueba que el cliente exista y esté activo antes de ligarlo a una venta.
+export async function clienteActivo(cn: PoolConnection, id: number): Promise<void> {
+  const [[cliente]] = await cn.execute<Fila<{ activo: number; nombre: string }>[]>(
+    'SELECT activo, nombre FROM clientes WHERE id = ?',
+    [id],
+  );
+
+  if (!cliente) {
+    throw new NotFoundException('El cliente no existe.');
+  }
+
+  if (Number(cliente.activo) !== 1) {
+    throw new ReglaClienteInactivo(`El cliente "${cliente.nombre}" está inactivo.`);
+  }
 }

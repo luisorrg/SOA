@@ -1,25 +1,54 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { PoolConnection } from 'mysql2/promise';
+import { RFC_PUBLICO_GENERAL } from '../clientes/catalogos-fiscales';
 import { Documento, DocumentoDetallado, FiltroDocumentos, ListaDocumentos, NuevoComprobante, PartidaDocumento, TipoComprobante, leyendaInterna } from './facturacion.dto';
+import type { DatosComprobante, DatosFactura, PagoPlantilla, PartidaPlantilla, ReceptorPlantilla, VentaPlantilla } from './plantillas/datos';
 
 export type Coleccion = 'facturas' | 'comprobantes';
 
-type VentaBloqueada = { id: number; estado: string; total: string };
+type VentaBloqueada = { id: number; estado: string; total: string; clienteId?: number | null };
+
+// Datos fiscales del cliente que se copian a la factura al emitirla.
+export type ClienteFiscal = {
+  id: number;
+  nombre: string;
+  activo: number;
+  rfc: string | null;
+  razonSocial: string | null;
+  regimenFiscal: string | null;
+  codigoPostal: string | null;
+  usoCfdi: string | null;
+};
 type PagoBloqueado = { estado: string; monto: string; ventaId: number };
 type ComprobantePrevio = { id: number; tipo: TipoComprobante; pagoId: number | null };
 
 // Unifica los campos de facturas y comprobantes para utilizar un contrato común.
 const proyecciones = {
-  facturas: `'FACTURA' AS tipo, NULL AS pagoId, d.total AS monto, COALESCE(d.emitida_en, d.creado_en) AS fecha`,
-  comprobantes: 'd.tipo, d.pago_id AS pagoId, d.monto, d.emitido_en AS fecha',
+  facturas: `'FACTURA' AS tipo, NULL AS pagoId, d.total AS monto, COALESCE(d.emitida_en, d.creado_en) AS fecha,
+    COALESCE(c.nombre, d.razon_social) AS cliente, d.cliente_id AS clienteId,
+    d.rfc_receptor AS rfcReceptor, d.razon_social AS razonSocial, d.regimen_fiscal AS regimenFiscal,
+    d.uso_cfdi AS usoCfdi, d.uuid_fiscal AS uuidFiscal`,
+  comprobantes: `d.tipo, d.pago_id AS pagoId, d.monto, d.emitido_en AS fecha,
+    COALESCE(c.nombre, 'Público en general') AS cliente, v.cliente_id AS clienteId`,
+} satisfies Record<Coleccion, string>;
+
+// La factura muestra a su receptor; el comprobante, al cliente de la venta.
+const clientes = {
+  facturas: 'LEFT JOIN clientes c ON c.id = d.cliente_id',
+  comprobantes: 'LEFT JOIN clientes c ON c.id = v.cliente_id',
 } satisfies Record<Coleccion, string>;
 
 function consultaDocumento(coleccion: Coleccion, extra = '') {
   return `SELECT d.id, d.folio, d.venta_id AS ventaId, v.folio AS ventaFolio, d.estado,
     ${proyecciones[coleccion]} ${extra}
-    FROM ${coleccion} d JOIN ventas v ON v.id = d.venta_id`;
+    FROM ${coleccion} d JOIN ventas v ON v.id = d.venta_id ${clientes[coleccion]}`;
 }
+
+const sumaPagada = `(
+  SELECT COALESCE(SUM(p.monto), 0.00) FROM pagos p
+  WHERE p.venta_id = v.id AND p.estado = 'APLICADO'
+)`;
 
 @Injectable()
 export class DocumentosRepository {
@@ -73,7 +102,7 @@ export class DocumentosRepository {
   // Bloquea la venta durante la transacción para evitar operaciones concurrentes incompatibles.
   async ventaBloqueada(cn: PoolConnection, id: number) {
     const [filas] = await cn.execute<(RowDataPacket & VentaBloqueada)[]>(
-      'SELECT id, estado, total FROM ventas WHERE id = ? FOR UPDATE',
+      'SELECT id, estado, total, cliente_id AS clienteId FROM ventas WHERE id = ? FOR UPDATE',
       [id],
     );
 
@@ -107,20 +136,189 @@ export class DocumentosRepository {
     return filas[0]?.id;
   }
 
-  async insertarFactura(cn: PoolConnection, folio: string, ventaId: number, usuarioId: number) {
+  async insertarFactura(
+    cn: PoolConnection,
+    folio: string,
+    ventaId: number,
+    usuarioId: number,
+    receptor?: ReceptorPlantilla & { clienteId: number | null; rfcEmisor: string },
+  ) {
     // Almacena el subtotal neto para cumplir la restricción total = subtotal + impuestos.
+    if (!receptor) {
+      const [fila] = await cn.execute<ResultSetHeader>(
+        `INSERT INTO facturas (
+          folio, venta_id, cliente_id, usuario_id, subtotal, impuestos,
+          total, estado, emitida_en
+        )
+        SELECT ?, v.id, v.cliente_id, ?, v.subtotal - v.descuento,
+          v.impuestos, v.total, 'EMITIDA', CURRENT_TIMESTAMP(3)
+        FROM ventas v WHERE v.id = ?`,
+        [folio, usuarioId, ventaId],
+      );
+
+      return fila.insertId;
+    }
+
+    // Copia los datos fiscales del receptor: la factura no cambia si después se edita el cliente.
     const [fila] = await cn.execute<ResultSetHeader>(
       `INSERT INTO facturas (
-        folio, venta_id, cliente_id, usuario_id, subtotal, impuestos,
+        folio, venta_id, cliente_id, usuario_id, rfc_emisor, rfc_receptor, razon_social,
+        regimen_fiscal, uso_cfdi, codigo_postal_receptor, subtotal, impuestos,
         total, estado, emitida_en
       )
-      SELECT ?, v.id, v.cliente_id, ?, v.subtotal - v.descuento,
+      SELECT ?, v.id, ?, ?, ?, ?, ?, ?, ?, ?, v.subtotal - v.descuento,
         v.impuestos, v.total, 'EMITIDA', CURRENT_TIMESTAMP(3)
       FROM ventas v WHERE v.id = ?`,
-      [folio, usuarioId, ventaId],
+      [
+        folio, receptor.clienteId, usuarioId, receptor.rfcEmisor, receptor.rfc, receptor.nombre,
+        receptor.regimenFiscal, receptor.usoCfdi, receptor.codigoPostal, ventaId,
+      ],
     );
 
     return fila.insertId;
+  }
+
+  async clienteFiscal(cn: PoolConnection, id: number): Promise<ClienteFiscal> {
+    const [filas] = await cn.execute<(RowDataPacket & ClienteFiscal)[]>(
+      `SELECT id, nombre, activo, rfc, razon_social AS razonSocial, regimen_fiscal AS regimenFiscal,
+        codigo_postal AS codigoPostal, uso_cfdi AS usoCfdi
+      FROM clientes WHERE id = ?`,
+      [id],
+    );
+
+    if (!filas[0]) {
+      throw new NotFoundException('El cliente no existe.');
+    }
+
+    return filas[0];
+  }
+
+  // Si la venta no tenía cliente, queda ligada al receptor de su factura.
+  async asignarClienteSiFalta(cn: PoolConnection, ventaId: number, clienteId: number) {
+    await cn.execute('UPDATE ventas SET cliente_id = ? WHERE id = ? AND cliente_id IS NULL', [clienteId, ventaId]);
+  }
+
+  // ---- Datos para las plantillas PDF y XML ----
+
+  private async ventaParaPlantilla(cn: PoolConnection, ventaId: number) {
+    const [ventas] = await cn.execute<(RowDataPacket & VentaPlantilla)[]>(
+      `SELECT v.folio, v.subtotal, v.descuento, v.impuestos, v.total,
+        CAST(v.vendido_en AS CHAR) AS vendidoEn, ${sumaPagada} AS pagado,
+        (SELECT c.nombre FROM clientes c WHERE c.id = v.cliente_id) AS cliente
+      FROM ventas v WHERE v.id = ?`,
+      [ventaId],
+    );
+
+    const [partidas] = await cn.execute<(RowDataPacket & PartidaPlantilla)[]>(
+      `SELECT vp.platillo_id AS platilloId, p.nombre, vp.cantidad,
+        vp.precio_unitario AS precioUnitario, vp.importe
+      FROM venta_partidas vp JOIN platillos p ON p.id = vp.platillo_id
+      WHERE vp.venta_id = ? ORDER BY vp.id`,
+      [ventaId],
+    );
+
+    return { venta: { ...ventas[0] } as VentaPlantilla, partidas: partidas.map((p) => ({ ...p })) };
+  }
+
+  async datosFactura(cn: PoolConnection, id: number, lugarExpedicion: string): Promise<DatosFactura> {
+    type FilaFactura = Omit<DatosFactura, 'receptor' | 'venta' | 'partidas' | 'pagos'> & {
+      ventaId: number;
+      rfc: string;
+      nombre: string;
+      regimenFiscal: string | null;
+      usoCfdi: string | null;
+      codigoPostal: string | null;
+      regimenCliente: string | null;
+      codigoPostalCliente: string | null;
+    };
+
+    const [filas] = await cn.execute<(RowDataPacket & FilaFactura)[]>(
+      `SELECT f.folio, f.estado, CAST(COALESCE(f.emitida_en, f.creado_en) AS CHAR) AS fecha,
+        f.uuid_fiscal AS uuidFiscal, f.subtotal, f.impuestos, f.total, f.venta_id AS ventaId,
+        f.rfc_receptor AS rfc, f.razon_social AS nombre, f.regimen_fiscal AS regimenFiscal,
+        f.uso_cfdi AS usoCfdi, f.codigo_postal_receptor AS codigoPostal,
+        c.regimen_fiscal AS regimenCliente, c.codigo_postal AS codigoPostalCliente,
+        u.nombre AS emitidoPor
+      FROM facturas f
+      LEFT JOIN clientes c ON c.id = f.cliente_id
+      LEFT JOIN usuarios u ON u.id = f.usuario_id
+      WHERE f.id = ?`,
+      [id],
+    );
+
+    const fila = filas[0];
+
+    if (!fila) {
+      throw new NotFoundException('La factura no existe.');
+    }
+
+    const publico = fila.rfc === RFC_PUBLICO_GENERAL;
+    const { venta, partidas } = await this.ventaParaPlantilla(cn, fila.ventaId);
+
+    const [pagos] = await cn.execute<(RowDataPacket & PagoPlantilla)[]>(
+      `SELECT folio, metodo, monto, referencia, CAST(pagado_en AS CHAR) AS pagadoEn
+      FROM pagos WHERE venta_id = ? AND estado = 'APLICADO' ORDER BY pagado_en, id`,
+      [fila.ventaId],
+    );
+
+    // Las facturas registradas antes de guardar el receptor completo toman lo que falte del cliente.
+    return {
+      folio: fila.folio,
+      estado: fila.estado,
+      fecha: fila.fecha,
+      uuidFiscal: fila.uuidFiscal,
+      subtotal: fila.subtotal,
+      impuestos: fila.impuestos,
+      total: fila.total,
+      emitidoPor: fila.emitidoPor,
+      receptor: {
+        rfc: fila.rfc,
+        nombre: fila.nombre,
+        regimenFiscal: fila.regimenFiscal ?? fila.regimenCliente ?? (publico ? '616' : ''),
+        usoCfdi: fila.usoCfdi ?? (publico ? 'S01' : 'G03'),
+        codigoPostal: fila.codigoPostal ?? fila.codigoPostalCliente ?? lugarExpedicion,
+      },
+      venta,
+      partidas,
+      pagos: pagos.map((p) => ({ ...p })),
+    };
+  }
+
+  async datosComprobante(cn: PoolConnection, id: number): Promise<DatosComprobante> {
+    type FilaComprobante = Omit<DatosComprobante, 'venta' | 'partidas' | 'pago'> & { ventaId: number; pagoId: number | null };
+
+    const [filas] = await cn.execute<(RowDataPacket & FilaComprobante)[]>(
+      `SELECT d.folio, d.tipo, d.estado, CAST(d.emitido_en AS CHAR) AS fecha, d.monto,
+        d.venta_id AS ventaId, d.pago_id AS pagoId, u.nombre AS emitidoPor
+      FROM comprobantes d LEFT JOIN usuarios u ON u.id = d.usuario_id
+      WHERE d.id = ?`,
+      [id],
+    );
+
+    const fila = filas[0];
+
+    if (!fila) {
+      throw new NotFoundException('El comprobante no existe.');
+    }
+
+    const { venta, partidas } = await this.ventaParaPlantilla(cn, fila.ventaId);
+    let pago: PagoPlantilla | null = null;
+
+    if (fila.pagoId) {
+      const [pagos] = await cn.execute<(RowDataPacket & PagoPlantilla)[]>(
+        `SELECT folio, metodo, monto, referencia, CAST(pagado_en AS CHAR) AS pagadoEn
+        FROM pagos WHERE id = ?`,
+        [fila.pagoId],
+      );
+
+      pago = pagos[0] ? { ...pagos[0] } : null;
+    }
+
+    const { ventaId: _venta, pagoId: _pago, ...documento } = fila;
+    void _venta;
+    void _pago;
+
+    return { ...documento, venta, partidas, pago };
   }
 
   async pagoBloqueado(cn: PoolConnection, id: number) {

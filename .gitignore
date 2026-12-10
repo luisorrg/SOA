@@ -10,6 +10,6 @@ Thumbs.db
 **/.env.*
 !**/.env.example
 
-**/.env.respaldo
-**/.env.*
-!**/.env.example
+# Configuración local del editor y archivos de Claude
+.vscode/
+Claude outputs/
