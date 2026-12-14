@@ -116,7 +116,8 @@ export default function Pagos() {
       const listaVentas: Sale[] = ventas.map(v => ({
         id: Number(v.id),
         folio: v.folio,
-        cliente: 'Público en general',
+        // Cliente de la venta (IV-04); sin cliente es venta a público en general.
+        cliente: v.cliente ?? 'Público en general',
         total: aNumero(v.total),
         pagado: aNumero(v.pagado),
         saldo: aNumero(v.saldo),

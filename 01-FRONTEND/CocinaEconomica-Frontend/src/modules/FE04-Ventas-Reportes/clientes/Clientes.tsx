@@ -15,6 +15,8 @@ import {
 import '../facturacion/facturacion.css';
 import './clientes.css';
 import ClienteFormModal from './ClienteFormModal';
+import { getSessionUser } from '../../../services/auth.service';
+import { puede } from '../../../services/permisos';
 import {
   API_IV04,
   actualizarCliente,
@@ -38,6 +40,8 @@ export default function Clientes() {
   const [editando, setEditando] = useState<ClienteApi | null>(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [cambiando, setCambiando] = useState<number | null>(null);
+  // CONSULTA solo lee: IV-04 permite dar de alta y editar a ADMIN y CAJERO.
+  const editable = puede('clientes.editar', getSessionUser()?.rol);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -124,10 +128,12 @@ export default function Clientes() {
             <RefreshCw size={16} />
             Actualizar
           </button>
-          <button className="fe04-billing-primary" onClick={abrirNuevo}>
-            <Plus size={17} />
-            Nuevo cliente
-          </button>
+          {editable && (
+            <button className="fe04-billing-primary" onClick={abrirNuevo}>
+              <Plus size={17} />
+              Nuevo cliente
+            </button>
+          )}
         </div>
       </div>
 
@@ -234,7 +240,7 @@ export default function Clientes() {
                     </span>
                   </td>
                   <td>
-                    <div className="fe04-clients-row-actions">
+                    {editable && <div className="fe04-clients-row-actions">
                       <button className="fe04-billing-icon-btn" title="Editar" onClick={() => abrirEdicion(cliente)}>
                         <Pencil size={16} />
                       </button>
@@ -246,7 +252,7 @@ export default function Clientes() {
                       >
                         <Power size={16} />
                       </button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               ))}

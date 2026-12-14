@@ -32,6 +32,8 @@ const columnasVenta = `
   v.id, v.folio, v.pedido_id AS pedidoId, v.estado,
   v.cliente_id AS clienteId,
   (SELECT c.nombre FROM clientes c WHERE c.id = v.cliente_id) AS cliente,
+  v.usuario_id AS usuarioId,
+  (SELECT u.nombre FROM usuarios u WHERE u.id = v.usuario_id) AS cajero,
   v.subtotal, v.descuento, v.impuestos, v.total,
   CAST(v.vendido_en AS CHAR) AS vendidoEn,
   ${sumaPagos} AS pagado

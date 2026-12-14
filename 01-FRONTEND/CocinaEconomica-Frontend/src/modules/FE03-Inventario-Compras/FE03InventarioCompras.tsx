@@ -172,6 +172,46 @@ export async function obtenerMovimientos(query = '?limite=200'): Promise<AnyRow[
   return normalizeList(response);
 }
 
+export type AjusteInventario = {
+  usuarioId: number;
+  /** Obligatorio si quien registra no es ADMIN: lo autoriza un ADMIN activo (RN-19). */
+  autorizadoPor?: number;
+  loteId: number;
+  /** Uno de los dos: la cantidad contada físicamente o lo que sube/baja. */
+  saldoReal?: number;
+  diferencia?: number;
+  motivo: string;
+};
+
+export type ResultadoAjuste = {
+  movimientoId: number;
+  origenId: string;
+  movimiento: {
+    loteCodigo: string;
+    cantidad: string | number;
+    unidad: string;
+    saldoAnterior: string | number;
+    saldoNuevo: string | number;
+  };
+};
+
+// POST /api/movimientos/ajustes · corrige el saldo de un lote y deja un movimiento AJUSTE en el kardex.
+// La misma llave de idempotencia evita duplicar el ajuste si se reintenta.
+export async function registrarAjuste(
+  ajuste: AjusteInventario,
+  llave: string
+): Promise<ResultadoAjuste> {
+  return api<ResultadoAjuste>(
+    urls.iv2,
+    '/api/movimientos/ajustes',
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': llave },
+      body: JSON.stringify(ajuste),
+    }
+  );
+}
+
 // ==========================================
 // IV3 - PROVEEDORES
 // ==========================================

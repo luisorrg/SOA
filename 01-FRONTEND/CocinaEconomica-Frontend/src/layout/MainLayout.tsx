@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell, Menu, Search, UserCircle } from 'lucide-react';
 import Sidebar from './Sidebar';
 import './main-layout.css';
+import { NOMBRES_ROL, normalizarRol } from '../services/permisos';
 type MainLayoutProps = {
   renderPage: (page: string) => React.ReactNode;
   onLogout: () => void;
@@ -38,6 +39,8 @@ export default function MainLayout({
   userRole = 'Administrador',
 }: MainLayoutProps) {
   const [activePage, setActivePage] = useState('dashboard');
+  const rol = normalizarRol(userRole);
+  const rolVisible = rol ? NOMBRES_ROL[rol] : userRole;
 
   return (
     <div className="app-layout">
@@ -45,6 +48,7 @@ export default function MainLayout({
         activePage={activePage}
         onNavigate={setActivePage}
         onLogout={onLogout}
+        role={userRole}
       />
 
       <main className="app-main">
@@ -71,7 +75,7 @@ export default function MainLayout({
 
               <div className="app-user-info">
                 <strong>{userName}</strong>
-                <span>{userRole}</span>
+                <span>{rolVisible}</span>
               </div>
             </div>
           </div>

@@ -26,11 +26,14 @@ import {
 } from 'lucide-react';
 
 import './sidebar.css';
+import { puedeVer } from '../services/permisos';
 
 type SidebarProps = {
   activePage: string;
   onNavigate: (page: string) => void;
   onLogout: () => void;
+  /** Rol de la sesión: el menú solo muestra las pantallas permitidas. */
+  role?: string;
 };
 
 const sections = [
@@ -85,9 +88,15 @@ const sections = [
 export default function Sidebar({
   activePage,
   onNavigate,
-  onLogout
+  onLogout,
+  role
 }: SidebarProps) {
-  const activeSection = sections.find(section =>
+  // Se ocultan las opciones y las secciones completas a las que el rol no tiene acceso.
+  const visibleSections = sections
+    .map(section => ({ ...section, items: section.items.filter(item => puedeVer(item.id, role)) }))
+    .filter(section => section.items.length > 0);
+
+  const activeSection = visibleSections.find(section =>
     section.items.some(item => item.id === activePage)
   )?.id;
 
@@ -130,7 +139,7 @@ export default function Sidebar({
         </button>
 
         <div className="app-nav-sections">
-          {sections.map(section => {
+          {visibleSections.map(section => {
             const Icon = section.icon;
             const isExpanded = expanded === section.id;
 

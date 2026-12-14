@@ -4,6 +4,8 @@ import Dashboard from './pages/Dashboard';
 import Login from './modules/FE01-Administracion/Login';
 import { clearAccessToken, getAccessToken } from './services/api';
 import { getCurrentUser, logout as closeSession, type AuthUser } from './services/auth.service';
+import { puedeVer, rolesDePagina } from './services/permisos';
+import { Lock } from 'lucide-react';
 
 // FE01 - Administración
 import Usuarios from './modules/FE01-Administracion/usuarios/Usuarios';
@@ -74,6 +76,11 @@ function App() {
   }, []);
 
   const renderPage = (page: string) => {
+    // Aunque el menú ya oculta lo no permitido, cada pantalla vuelve a validar el rol.
+    if (!puedeVer(page, user?.rol)) {
+      return <AccesoRestringido page={page} rol={user?.rol} />;
+    }
+
     switch (page) {
       case 'dashboard': return <Dashboard />;
       case 'usuarios': return <Usuarios />;
@@ -114,6 +121,19 @@ function App() {
       userName={user.nombre}
       userRole={user.rol}
     />
+  );
+}
+
+function AccesoRestringido({ page, rol }: { page: string; rol?: string }) {
+  return (
+    <section className="module-placeholder">
+      <div className="module-placeholder-icon"><Lock size={22} /></div>
+      <h2>Acceso restringido</h2>
+      <p>
+        Tu perfil ({rol ?? 'sin rol'}) no tiene acceso a esta sección.
+        Disponible para: {rolesDePagina(page)}.
+      </p>
+    </section>
   );
 }
 

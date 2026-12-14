@@ -16,10 +16,15 @@ import {
   UserRound,
   FileText,
   Boxes,
+  SlidersHorizontal,
+  CheckCircle2,
 } from 'lucide-react';
 
 import './movimientos.css';
-import { obtenerMovimientos, type AnyRow } from '../FE03InventarioCompras';
+import { obtenerMovimientos, type AnyRow, type ResultadoAjuste } from '../FE03InventarioCompras';
+import AjusteInventario from './AjusteInventario';
+import { getSessionUser } from '../../../services/auth.service';
+import { puede } from '../../../services/permisos';
 
 type TipoMovimiento = 'Entrada' | 'Salida' | 'Ajuste';
 
@@ -32,6 +37,8 @@ interface Movimiento {
   lote: string;
   tipo: TipoMovimiento;
   cantidad: number;
+  /** Cambio con signo (los ajustes pueden subir o bajar el saldo). */
+  delta: number;
   unidad: string;
   usuario: string;
   motivo: string;
@@ -73,6 +80,7 @@ function aMovimiento(fila: AnyRow): Movimiento {
     lote: String(fila.loteCodigo || `LOTE-${fila.loteId}`),
     tipo,
     cantidad: Math.abs(Number(fila.cantidad ?? 0)),
+    delta: Number(fila.cantidad ?? 0),
     unidad: String(fila.unidad ?? ''),
     usuario: String(fila.usuario ?? `Usuario #${fila.usuarioId}`),
     motivo: fila.motivo ? String(fila.motivo) : MOTIVO_POR_TIPO[tipoApi] ?? tipoApi,
@@ -116,6 +124,20 @@ function Movimientos() {
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
   const [seleccionado, setSeleccionado] = useState<Movimiento | null>(null);
+  const [mostrarAjuste, setMostrarAjuste] = useState(false);
+  const [aviso, setAviso] = useState('');
+  const puedeAjustar = puede('inventario.ajustar', getSessionUser()?.rol);
+
+  async function alRegistrarAjuste(resultado: ResultadoAjuste) {
+    setMostrarAjuste(false);
+    const m = resultado.movimiento;
+    setAviso(
+      `Ajuste MOV-${String(resultado.movimientoId).padStart(6, '0')} registrado en el lote ${m.loteCodigo}: ` +
+      `${Number(m.saldoAnterior)} → ${Number(m.saldoNuevo)} ${m.unidad}.`
+    );
+    setFiltroTipo('Todos');
+    await cargarMovimientos();
+  }
 
   const movimientosFiltrados = useMemo(() => {
     return movimientos.filter(movimiento => {
@@ -191,10 +213,30 @@ function Movimientos() {
           <div className="mov-title-line" />
         </div>
 
-        <div className="mov-header-icon">
-          <ArrowLeftRight size={27} />
+        <div className="mov-header-actions">
+          {puedeAjustar && (
+            <button type="button" className="mov-adjust-btn" onClick={() => setMostrarAjuste(true)}>
+              <SlidersHorizontal size={16} />
+              Registrar ajuste
+            </button>
+          )}
+          <div className="mov-header-icon">
+            <ArrowLeftRight size={27} />
+          </div>
         </div>
       </header>
+
+      {aviso && (
+        <div className="mov-adjust-notice">
+          <CheckCircle2 size={17} />
+          <span>{aviso}</span>
+          <button type="button" onClick={() => setAviso('')} aria-label="Cerrar aviso"><X size={15} /></button>
+        </div>
+      )}
+
+      {mostrarAjuste && (
+        <AjusteInventario onClose={() => setMostrarAjuste(false)} onSaved={r => void alRegistrarAjuste(r)} />
+      )}
 
       {/* TARJETAS DE RESUMEN */}
       <section className="mov-stats">
@@ -389,7 +431,7 @@ function Movimientos() {
 
                   <td>
                     <strong className="mov-quantity">
-                      {movimiento.tipo === 'Entrada' ? '+' : movimiento.tipo === 'Salida' ? '−' : '±'}
+                      {movimiento.delta >= 0 ? '+' : '−'}
                       {movimiento.cantidad} {movimiento.unidad}
                     </strong>
                   </td>

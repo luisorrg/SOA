@@ -19,6 +19,8 @@ import { authFetch } from '../services/api';
 import { listarPlatillos } from '../services/platillos.service';
 import { listarUsuarios } from '../services/usuarios.service';
 import { listarVentas, aNumero } from '../services/ventas.service';
+import { getSessionUser } from '../services/auth.service';
+import { puedeVer } from '../services/permisos';
 import {
   obtenerCompras,
   obtenerExistencias,
@@ -88,36 +90,42 @@ async function cargarResumen(): Promise<Resumen> {
 const indicatorsBase = [
   {
     title: 'Usuarios activos',
+    pagina: 'usuarios',
     value: '—',
     description: 'Administración',
     icon: Users,
   },
   {
     title: 'Platillos registrados',
+    pagina: 'platillos',
     value: '—',
     description: 'Menú y platillos',
     icon: ChefHat,
   },
   {
     title: 'Pedidos de hoy',
+    pagina: 'pedidos',
     value: '—',
     description: 'Pedidos y cocina',
     icon: ClipboardList,
   },
   {
     title: 'Productos en inventario',
+    pagina: 'existencias',
     value: '—',
     description: 'Inventario y compras',
     icon: Package,
   },
   {
     title: 'Compras registradas',
+    pagina: 'compras',
     value: '—',
     description: 'Abastecimiento',
     icon: ShoppingCart,
   },
   {
     title: 'Ventas del día',
+    pagina: 'ventas',
     value: '—',
     description: 'Ventas y reportes',
     icon: Wallet,
@@ -127,16 +135,19 @@ const indicatorsBase = [
 const alertsBase = [
   {
     title: 'Productos con existencias bajas',
+    pagina: 'existencias',
     description: 'Consulta los ingredientes que necesitan reabastecimiento.',
     icon: AlertTriangle,
   },
   {
     title: 'Lotes próximos a caducar',
+    pagina: 'lotes',
     description: 'Revisa las fechas de caducidad de tus productos.',
     icon: CalendarClock,
   },
   {
     title: 'Pedidos pendientes',
+    pagina: 'pedidos',
     description: 'Consulta los pedidos que todavía están en proceso.',
     icon: ClipboardList,
   },
@@ -145,21 +156,25 @@ const alertsBase = [
 const modules = [
   {
     title: 'Administración',
+    paginas: ['usuarios', 'perfiles', 'platillos', 'menu'],
     description: 'Gestiona usuarios, permisos, platillos y menú del día.',
     icon: Users,
   },
   {
     title: 'Inventario y compras',
+    paginas: ['existencias', 'lotes', 'movimientos', 'compras', 'proveedores'],
     description: 'Controla existencias, lotes, movimientos y proveedores.',
     icon: Package,
   },
   {
     title: 'Pedidos y cocina',
+    paginas: ['pedidos', 'vista-cocina', 'preparacion', 'faltantes'],
     description: 'Administra pedidos y organiza la preparación.',
     icon: Utensils,
   },
   {
     title: 'Ventas y reportes',
+    paginas: ['ventas', 'pagos', 'clientes', 'facturacion', 'reportes'],
     description: 'Consulta ventas, pagos, facturación y reportes.',
     icon: ChartNoAxesCombined,
   },
@@ -181,12 +196,19 @@ export default function Dashboard() {
   const valores = resumen
     ? [resumen.usuarios, resumen.platillos, resumen.pedidosHoy, resumen.inventario, resumen.compras, resumen.ventasHoy]
     : [];
-  const indicators = indicatorsBase.map((item, i) => ({ ...item, value: valores[i] ?? 'Cargando…' }));
+  // Solo se muestran los datos de las áreas a las que el rol tiene acceso.
+  const rol = getSessionUser()?.rol;
+  const indicators = indicatorsBase
+    .map((item, i) => ({ ...item, value: valores[i] ?? 'Cargando…' }))
+    .filter(item => puedeVer(item.pagina, rol));
   const conteosAlertas = resumen ? [resumen.bajoMinimo, resumen.porVencer, resumen.pendientes] : [];
-  const alerts = alertsBase.map((item, i) => ({
-    ...item,
-    title: conteosAlertas[i] && conteosAlertas[i] !== SIN_DATO ? `${item.title}: ${conteosAlertas[i]}` : item.title
-  }));
+  const alerts = alertsBase
+    .map((item, i) => ({
+      ...item,
+      title: conteosAlertas[i] && conteosAlertas[i] !== SIN_DATO ? `${item.title}: ${conteosAlertas[i]}` : item.title
+    }))
+    .filter(item => puedeVer(item.pagina, rol));
+  const visibleModules = modules.filter(item => item.paginas.some(pagina => puedeVer(pagina, rol)));
 
   return (
     <div className="dashboard">
@@ -278,7 +300,7 @@ export default function Dashboard() {
         </div>
 
         <div className="dashboard-modules">
-          {modules.map((item) => {
+          {visibleModules.map((item) => {
             const Icon = item.icon;
 
             return (

@@ -1,6 +1,7 @@
 import { authFetch } from '../../services/api';
 import { esVerdadero, listarPlatillos } from '../../services/platillos.service';
 import { getSessionUser } from '../../services/auth.service';
+import { listarClientes } from '../../services/ventas.service';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ClipboardList,
@@ -19,6 +20,19 @@ import './fe02.css';
 
 // PM-03 (registro de pedidos) escucha en 3004; 3003 es PM-02 (menú del día).
 const PM03_URL = `${(import.meta.env.VITE_PM03_URL || 'http://127.0.0.1:3004').replace(/\/$/, '')}/api/pedidos`;
+const PM02_URL = `${(import.meta.env.VITE_PM02_URL || 'http://127.0.0.1:3003').replace(/\/$/, '')}/api/menus`;
+
+type MenuPm02 = {
+  id: number;
+  fecha: string;
+  estado: 'BORRADOR' | 'PUBLICADO';
+  platillos?: Array<{ id: number }>;
+};
+
+const hoyLocal = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 // PM-04 (estados de pedidos) escucha en 3005; sus rutas no llevan prefijo /api.
 const PM04_URL = `${(import.meta.env.VITE_PM04_URL || 'http://localhost:3005').replace(/\/$/, '')}/pedidos`;
 
@@ -97,18 +111,22 @@ export default function Pedidos() {
 
   // Platillos vendibles (activos y disponibles) desde PM-01: GET /api/platillos?soloVendibles=true
   const [platillosCatalogo, setPlatillosCatalogo] = useState<PlatilloCatalogo[]>([]);
+  // Menús de PM-02: el selector solo ofrece los platillos del menú PUBLICADO de la fecha (OBS-02).
+  const [menus, setMenus] = useState<MenuPm02[] | null>(null);
+  // Clientes registrados (IV-04) para sugerir el nombre exacto y que la venta lo reconozca.
+  const [clientesRegistrados, setClientesRegistrados] = useState<string[]>([]);
 
   // usuario_id del pedido = usuario de la sesión PM-07.
   const usuarioId = getSessionUser()?.id ?? 0;
-  // 2026-12-01 es el menú PUBLICADO de los datos de prueba (03-BASE-DE-DATOS/datos_prueba/030).
-  const [fechaMenu, setFechaMenu] = useState('2026-12-01');
+  // Por omisión, el menú de hoy (los datos de prueba traen un menú publicado el 2026-12-01).
+  const [fechaMenu, setFechaMenu] = useState(hoyLocal);
   const [nombreCliente, setNombreCliente] = useState('');
   const [modalidad, setModalidad] = useState<'COMER_AQUI' | 'PARA_LLEVAR'>('COMER_AQUI');
   const [canal, setCanal] = useState<'MOSTRADOR' | 'TELEFONO' | 'WHATSAPP'>('MOSTRADOR');
   const [observaciones, setObservaciones] = useState('');
   const [partidas, setPartidas] = useState<
     Array<{ platillo_id: number; cantidad: number; observaciones: string }>
-  >([{ platillo_id: 10, cantidad: 1, observaciones: '' }]);
+  >([]);
 
   async function cargarPedidos() {
     setLoading(true);
@@ -145,10 +163,55 @@ export default function Pedidos() {
     }
   }
 
+  async function cargarMenus() {
+    try {
+      const res = await authFetch(PM02_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setMenus(Array.isArray(data) ? data : []);
+    } catch {
+      // Sin PM-02 se ofrece el catálogo; PM-03 sigue rechazando platillos ajenos al menú.
+      setMenus(null);
+      setNotice({
+        type: 'warn',
+        text: 'No se pudo consultar el menú del día (PM-02, puerto 3003): se muestra todo el catálogo y PM-03 validará el menú al registrar.'
+      });
+    }
+  }
+
   useEffect(() => {
     cargarPedidos();
     cargarCatalogo();
+    void cargarMenus();
+    listarClientes()
+      .then(lista => setClientesRegistrados(lista.filter(c => c.activo).map(c => c.nombre)))
+      .catch(() => setClientesRegistrados([]));
   }, []);
+
+  const menuDeLaFecha = useMemo(
+    () => menus?.find(m => String(m.fecha).slice(0, 10) === fechaMenu && m.estado === 'PUBLICADO') ?? null,
+    [menus, fechaMenu]
+  );
+
+  // Platillos que se pueden pedir: los del menú publicado que además están vendibles en PM-01.
+  const platillosDisponibles = useMemo(() => {
+    if (menus === null) return platillosCatalogo;
+    if (!menuDeLaFecha) return [];
+    const delMenu = new Set((menuDeLaFecha.platillos ?? []).map(p => Number(p.id)));
+    return platillosCatalogo.filter(p => delMenu.has(p.id));
+  }, [menus, menuDeLaFecha, platillosCatalogo]);
+
+  // Al cambiar la fecha se quitan los platillos que no están en ese menú.
+  useEffect(() => {
+    const permitidos = new Set(platillosDisponibles.map(p => p.id));
+    setPartidas(prev => {
+      const validas = prev.filter(item => permitidos.has(Number(item.platillo_id)));
+      if (validas.length) return validas;
+      return platillosDisponibles.length
+        ? [{ platillo_id: platillosDisponibles[0].id, cantidad: 1, observaciones: '' }]
+        : [];
+    });
+  }, [platillosDisponibles]);
 
   const totalEstimado = useMemo(() => {
     return partidas.reduce((acc, item) => {
@@ -159,7 +222,7 @@ export default function Pedidos() {
 
   function agregarPartida() {
     const usados = new Set(partidas.map(p => Number(p.platillo_id)));
-    const siguiente = platillosCatalogo.find(p => !usados.has(p.id));
+    const siguiente = platillosDisponibles.find(p => !usados.has(p.id));
     if (!siguiente) {
       setNotice({
         type: 'warn',
@@ -191,6 +254,14 @@ export default function Pedidos() {
   async function handleRegistrarPedido(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
+
+    if (partidas.length === 0) {
+      setNotice({
+        type: 'error',
+        text: 'Agrega al menos un platillo del menú publicado de la fecha seleccionada.'
+      });
+      return;
+    }
 
     const ids = partidas.map(p => Number(p.platillo_id));
     if (new Set(ids).size !== ids.length) {
@@ -248,7 +319,7 @@ export default function Pedidos() {
       });
       setNombreCliente('');
       setObservaciones('');
-      setPartidas([{ platillo_id: 10, cantidad: 1, observaciones: '' }]);
+      setPartidas(platillosDisponibles.length ? [{ platillo_id: platillosDisponibles[0].id, cantidad: 1, observaciones: '' }] : []);
     } catch {
       setNotice({
         type: 'error',
@@ -439,7 +510,13 @@ export default function Pedidos() {
                   value={nombreCliente}
                   onChange={e => setNombreCliente(e.target.value)}
                   placeholder="Ej. Cliente mostrador"
+                  list="fe02-clientes-registrados"
                 />
+                <datalist id="fe02-clientes-registrados">
+                  {clientesRegistrados.map(nombre => (
+                    <option key={nombre} value={nombre} />
+                  ))}
+                </datalist>
               </label>
 
               <label className="fe02-field">
@@ -502,6 +579,13 @@ export default function Pedidos() {
                 </button>
               </div>
 
+              {menus !== null && !menuDeLaFecha && (
+                <p style={{ margin: '0 0 10px', fontSize: '11px', fontWeight: 700, color: '#a96040' }}>
+                  No hay un menú publicado para esta fecha. Publica el menú en Administración → Menú del día
+                  o elige otra fecha.
+                </p>
+              )}
+
               {partidas.map((item, idx) => (
                 <div key={idx} className="fe02-partida-row">
                   <select
@@ -510,7 +594,7 @@ export default function Pedidos() {
                       actualizarPartida(idx, 'platillo_id', Number(e.target.value))
                     }
                   >
-                    {platillosCatalogo.map(pl => (
+                    {platillosDisponibles.map(pl => (
                       <option key={pl.id} value={pl.id}>
                         {pl.nombre} ({money(pl.precio)})
                       </option>

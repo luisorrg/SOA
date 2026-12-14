@@ -13,9 +13,12 @@ import {
 } from 'lucide-react';
 
 import './ventas.css';
+import { getSessionUser } from '../../../services/auth.service';
+import { puede } from '../../../services/permisos';
 import {
   API_IV04,
   aNumero,
+  crearCliente,
   crearVenta,
   listarClientes,
   listarPedidosCobrables,
@@ -55,7 +58,7 @@ function aVenta(v: VentaApi): Sale {
     pedido: `Pedido #${v.pedidoId}`,
     pedidoId: Number(v.pedidoId),
     cliente: v.cliente ?? 'Público en general',
-    cajero: '—',
+    cajero: v.cajero ?? (v.usuarioId ? `Usuario #${v.usuarioId}` : '—'),
     fecha: String(v.vendidoEn ?? '').slice(0, 10),
     subtotal: aNumero(v.subtotal),
     descuento: aNumero(v.descuento),
@@ -79,6 +82,26 @@ const dateLabel = (value: string) =>
     year: 'numeric'
   });
 
+// El pedido guarda al cliente como texto libre (nombre_cliente). Al cobrarlo se busca
+// ese nombre entre los clientes registrados para conservarlo en la venta (QA-03-34).
+const CLIENTE_DEL_PEDIDO = 'pedido';
+const NOMBRES_GENERICOS = ['', 'cliente mostrador', 'mostrador', 'publico en general', 'publico general', 'cliente'];
+
+const normalizarNombre = (texto: string | null | undefined) =>
+  String(texto ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const esNombreGenerico = (nombre: string) => NOMBRES_GENERICOS.includes(normalizarNombre(nombre));
+
+function buscarClientePorNombre(clientes: ClienteApi[], nombre: string): ClienteApi | undefined {
+  const buscado = normalizarNombre(nombre);
+  return clientes.find(c => normalizarNombre(c.nombre) === buscado || normalizarNombre(c.razonSocial) === buscado);
+}
+
 export default function Ventas() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +114,8 @@ export default function Ventas() {
   const [newOrder, setNewOrder] = useState('');
   const [newClient, setNewClient] = useState('');
   const [clientes, setClientes] = useState<ClienteApi[]>([]);
+  const [clientesListos, setClientesListos] = useState<Promise<ClienteApi[]>>(() => Promise.resolve([]));
+  const [clienteOrigen, setClienteOrigen] = useState('');
   const [notice, setNotice] = useState('');
   const [pedidos, setPedidos] = useState<PedidoCobrable[]>([]);
   const [pedidoPartidas, setPedidoPartidas] = useState<PartidaPedido[]>([]);
@@ -99,12 +124,15 @@ export default function Ventas() {
   async function openNew() {
     setNewOrder('');
     setNewClient('');
+    setClienteOrigen('');
     setPedidoPartidas([]);
     setShowNew(true);
     // Los clientes son opcionales: sin ellos la venta queda a público en general.
-    listarClientes()
-      .then(lista => setClientes(lista.filter(c => c.activo)))
-      .catch(() => setClientes([]));
+    const carga = listarClientes()
+      .then(lista => lista.filter(c => c.activo))
+      .catch(() => [] as ClienteApi[]);
+    setClientesListos(carga);
+    carga.then(setClientes);
     setLoadingPedidos(true);
     try {
       const conVenta = new Set(sales.map(s => s.pedidoId));
@@ -124,7 +152,22 @@ export default function Ventas() {
   async function selectOrder(value: string) {
     setNewOrder(value);
     setPedidoPartidas([]);
+    setNewClient('');
+    setClienteOrigen('');
     if (!value) return;
+
+    // Propone como cliente de la venta al cliente que se capturó en el pedido.
+    const pedido = pedidos.find(p => p.id === Number(value));
+    if (pedido && !esNombreGenerico(pedido.nombreCliente)) {
+      const registrado = buscarClientePorNombre(await clientesListos, pedido.nombreCliente);
+      setNewClient(registrado ? String(registrado.id) : CLIENTE_DEL_PEDIDO);
+      setClienteOrigen(
+        registrado
+          ? `Cliente tomado del pedido ${pedido.folio}.`
+          : `"${pedido.nombreCliente}" no está registrado: se dará de alta como cliente al crear la venta.`
+      );
+    }
+
     try {
       setPedidoPartidas(await obtenerPartidasPedido(Number(value)));
     } catch {
@@ -200,6 +243,8 @@ export default function Ventas() {
 
   const pending = totalSales - collected;
 
+  const pedidoSeleccionado = pedidos.find(p => p.id === Number(newOrder));
+
   async function createSale() {
     const pedidoId = Number(newOrder.replace(/\D/g, ''));
     if (!Number.isInteger(pedidoId) || pedidoId <= 0) {
@@ -208,7 +253,17 @@ export default function Ventas() {
     }
     setSaving(true);
     try {
-      const venta = await crearVenta(pedidoId, newClient ? Number(newClient) : undefined);
+      let clienteId = newClient && newClient !== CLIENTE_DEL_PEDIDO ? Number(newClient) : undefined;
+
+      // El cliente del pedido aún no existe: se registra con su nombre para conservarlo en la venta.
+      if (newClient === CLIENTE_DEL_PEDIDO && pedidoSeleccionado) {
+        const existente = buscarClientePorNombre(clientes, pedidoSeleccionado.nombreCliente);
+        clienteId = existente
+          ? existente.id
+          : (await crearCliente({ nombre: pedidoSeleccionado.nombreCliente.trim() })).id;
+      }
+
+      const venta = await crearVenta(pedidoId, clienteId);
       setShowNew(false);
       setNewOrder('');
       setNotice(
@@ -310,10 +365,12 @@ export default function Ventas() {
             <span className="fe04-count">
               {filtered.length} resultados
             </span>
-            <button className="fe04-primary" onClick={() => void openNew()}>
-              <Plus size={16} />
-              Nueva venta
-            </button>
+            {puede('ventas.registrar', getSessionUser()?.rol) && (
+              <button className="fe04-primary" onClick={() => void openNew()}>
+                <Plus size={16} />
+                Nueva venta
+              </button>
+            )}
           </div>
         </div>
 
@@ -600,9 +657,14 @@ export default function Ventas() {
 
               <select
                 value={newClient}
-                onChange={e => setNewClient(e.target.value)}
+                onChange={e => { setNewClient(e.target.value); setClienteOrigen(''); }}
               >
                 <option value="">Público en general</option>
+                {newClient === CLIENTE_DEL_PEDIDO && pedidoSeleccionado && (
+                  <option value={CLIENTE_DEL_PEDIDO}>
+                    {pedidoSeleccionado.nombreCliente} · del pedido (nuevo cliente)
+                  </option>
+                )}
                 {clientes.map(c => (
                   <option key={c.id} value={c.id}>
                     {c.nombre}{c.rfc ? ` · ${c.rfc}` : ''}
@@ -610,7 +672,7 @@ export default function Ventas() {
                 ))}
               </select>
               <small className="fe04-field-hint">
-                Registra clientes nuevos en Ventas y reportes → Clientes.
+                {clienteOrigen || 'Se propone el cliente del pedido. Registra clientes nuevos en Ventas y reportes → Clientes.'}
               </small>
             </label>
 

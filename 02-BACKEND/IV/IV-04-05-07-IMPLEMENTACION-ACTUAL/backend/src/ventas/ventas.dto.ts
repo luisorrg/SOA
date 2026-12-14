@@ -85,6 +85,10 @@ export class ResumenVenta {
   clienteId!: number | null;
   @ApiProperty({ type: String, nullable: true, example: 'Carlos Hernández', description: 'null = público en general.' })
   cliente!: string | null;
+  @ApiProperty({ example: 2, description: 'Usuario (cajero) que registró la venta.' })
+  usuarioId!: number;
+  @ApiProperty({ type: String, nullable: true, example: 'Caja 1', description: 'Nombre del usuario que registró la venta.' })
+  cajero!: string | null;
 
   @ApiProperty({ example: '110.00' })
   subtotal!: string;

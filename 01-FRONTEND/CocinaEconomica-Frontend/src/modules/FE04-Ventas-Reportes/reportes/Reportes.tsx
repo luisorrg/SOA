@@ -10,13 +10,15 @@ import {
   ChartColumnIncreasing,
   Package,
   Wallet,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ShieldAlert
 } from 'lucide-react';
 
 import './reportes.css';
 import { descargarXlsx } from '../../../services/excel';
 import { getSessionUser } from '../../../services/auth.service';
 import { libroReporte } from './reporteExcel';
+import { puede } from '../../../services/permisos';
 import {
   API_IV04,
   aNumero,
@@ -107,7 +109,14 @@ const purchaseTotal = (purchase: Purchase) =>
   );
 
 export default function Reportes() {
-  const [reportType, setReportType] = useState<ReportType>('GENERAL');
+  // Cada rol solo consulta lo que su servicio le permite: CAJERO ve ventas, ALMACEN compras.
+  const rol = getSessionUser()?.rol;
+  const verVentas = puede('reportes.ventas', rol);
+  const verCompras = puede('reportes.compras', rol);
+  const verResumen = verVentas && verCompras;
+  const [reportType, setReportType] = useState<ReportType>(
+    verResumen ? 'GENERAL' : verVentas ? 'VENTAS' : 'COMPRAS'
+  );
   const [startDate, setStartDate] = useState(haceDias(30));
   const [endDate, setEndDate] = useState(hoy());
   const [salesData, setSalesData] = useState<Sale[]>([]);
@@ -120,7 +129,7 @@ export default function Reportes() {
     setLoading(true);
     setLoadError('');
     const errores: string[] = [];
-    try {
+    if (verVentas) try {
       const ventas = await listarVentas();
       setSalesData(
         ventas.map(v => ({
@@ -135,7 +144,7 @@ export default function Reportes() {
     } catch (err) {
       errores.push(err instanceof Error ? `Ventas: ${err.message}` : 'Ventas no disponibles');
     }
-    try {
+    if (verCompras) try {
       const compras = await listarReporteCompras(startDate, endDate);
       const detalles = await Promise.all(
         compras.map(c => obtenerCompraReporte(c.id).catch(() => c))
@@ -151,7 +160,7 @@ export default function Reportes() {
     }
     if (errores.length) setLoadError(`${errores.join(' · ')} — IV-04/05/07 en ${API_IV04}`);
     setLoading(false);
-  }, [startDate, endDate]);
+  }, [startDate, endDate, verVentas, verCompras]);
 
   useEffect(() => {
     void loadData();
@@ -371,31 +380,49 @@ export default function Reportes() {
 
       </section>
 
+      {!verResumen && (
+        <div className="fe04-reports-restricted">
+          <ShieldAlert size={17} />
+          <span>
+            Tu perfil ({rol}) solo tiene acceso al reporte de {verVentas ? 'ventas' : 'compras'}.
+            {verVentas
+              ? ' El reporte de compras está disponible para Administrador, Almacén y Consulta.'
+              : ' El reporte de ventas está disponible para Administrador, Caja y Consulta.'}
+          </span>
+        </div>
+      )}
+
       {/* TABS */}
       <div className="fe04-reports-tabs">
-        <button
-          className={reportType === 'GENERAL' ? 'active' : ''}
-          onClick={() => setReportType('GENERAL')}
-        >
-          <ChartColumnIncreasing size={16} />
-          Resumen general
-        </button>
+        {verResumen && (
+          <button
+            className={reportType === 'GENERAL' ? 'active' : ''}
+            onClick={() => setReportType('GENERAL')}
+          >
+            <ChartColumnIncreasing size={16} />
+            Resumen general
+          </button>
+        )}
 
-        <button
-          className={reportType === 'VENTAS' ? 'active' : ''}
-          onClick={() => setReportType('VENTAS')}
-        >
-          <ReceiptText size={16} />
-          Ventas
-        </button>
+        {verVentas && (
+          <button
+            className={reportType === 'VENTAS' ? 'active' : ''}
+            onClick={() => setReportType('VENTAS')}
+          >
+            <ReceiptText size={16} />
+            Ventas
+          </button>
+        )}
 
-        <button
-          className={reportType === 'COMPRAS' ? 'active' : ''}
-          onClick={() => setReportType('COMPRAS')}
-        >
-          <ShoppingCart size={16} />
-          Compras
-        </button>
+        {verCompras && (
+          <button
+            className={reportType === 'COMPRAS' ? 'active' : ''}
+            onClick={() => setReportType('COMPRAS')}
+          >
+            <ShoppingCart size={16} />
+            Compras
+          </button>
+        )}
       </div>
 
       {/* INDICADORES GENERALES */}

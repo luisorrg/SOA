@@ -17,6 +17,9 @@ export interface VentaApi {
   clienteId: number | null;
   /** null = público en general. */
   cliente: string | null;
+  /** Usuario que registró la venta. */
+  usuarioId?: number;
+  cajero?: string | null;
   subtotal: string;
   descuento: string;
   impuestos: string;
